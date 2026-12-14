@@ -613,6 +613,7 @@ async fn a_message_limit_keeps_only_the_newest_of_each_folder() {
         .unwrap();
     let options = SyncOptions {
         max_messages_per_folder: Some(4),
+        ..SyncOptions::default()
     };
     let report = sync_session_with(&mut session, &mut store, &user, options)
         .await

@@ -54,7 +54,7 @@ cargo run -p cuelebre-cli -- logout correo.db tu.cuenta@gmail.com
 ## Límites conocidos
 
 - **El testigo caduca a los 7 días** mientras la aplicación de Google Cloud esté en modo de prueba con usuarios externos. Cuando ocurra, la sincronización falla con `invalid_grant` y hay que repetir `login gmail`. No pasa con aplicaciones internas de Workspace ni con una aplicación verificada.
-- **Cada etiqueta de Gmail se trata como una carpeta.** Un mensaje con varias etiquetas se descarga una vez por cada una, y también desde «Todos». Se agrupa bien en hilos, pero ocupa más de lo necesario. El tratamiento propio de Gmail (una sola copia desde «Todos» y etiquetas aparte) está pendiente.
+- **Cada etiqueta de Gmail se trata como una carpeta.** Un mensaje con varias etiquetas se descarga una vez por cada una, y también desde «Todos». «Destacados» e «Importantes» no se descargan, porque solo repiten mensajes de otras carpetas. Se agrupa bien en hilos, pero ocupa más de lo necesario. El tratamiento propio de Gmail (una sola copia desde «Todos» y etiquetas aparte) está pendiente.
 - En macOS, el llavero puede pedir permiso cada vez que se recompila el programa, porque el binario cambia.
 - En Linux hace falta un servicio de secretos en marcha (GNOME Keyring o KWallet).
 

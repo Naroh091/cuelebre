@@ -55,6 +55,18 @@ pub struct SyncOptions {
     /// recientes, hasta este número. Lo anterior a esa ventana no se descarga,
     /// y lo que quede fuera de ella se retira del almacén local.
     pub max_messages_per_folder: Option<u32>,
+    /// No sincroniza las carpetas que solo son otra vista de mensajes que ya
+    /// están en otra parte, como «Destacados» e «Importantes» en Gmail.
+    pub skip_virtual_folders: bool,
+}
+
+impl SyncOptions {
+    /// Verdadero si la carpeta debe sincronizarse con estas opciones.
+    pub fn includes(&self, folder: &Folder) -> bool {
+        use cuelebre_core::FolderRole::{Flagged, Important};
+        folder.selectable
+            && !(self.skip_virtual_folders && matches!(folder.role, Some(Flagged | Important)))
+    }
 }
 
 /// Lo que cambió en una carpeta durante una pasada.
@@ -301,7 +313,7 @@ pub async fn sync_session_with(
         ..AccountReport::default()
     };
     for folder in store.folders(account_id)? {
-        if folder.selectable {
+        if options.includes(&folder) {
             report
                 .folders
                 .push(sync_folder(session, store, account_id, &folder, options).await?);
@@ -449,5 +461,32 @@ mod tests {
                 ..MessageFlags::default()
             }
         );
+    }
+
+    #[test]
+    fn virtual_folders_are_skipped_only_when_asked() {
+        use cuelebre_core::FolderRole;
+        let folder = |role, selectable| Folder {
+            id: 1,
+            account_id: "c".into(),
+            path: "x".into(),
+            delimiter: None,
+            role,
+            selectable,
+            uid_validity: None,
+            uid_next: None,
+            highest_modseq: None,
+        };
+        let all = SyncOptions::default();
+        let gmail = SyncOptions {
+            skip_virtual_folders: true,
+            ..SyncOptions::default()
+        };
+        assert!(all.includes(&folder(Some(FolderRole::Flagged), true)));
+        assert!(!gmail.includes(&folder(Some(FolderRole::Flagged), true)));
+        assert!(!gmail.includes(&folder(Some(FolderRole::Important), true)));
+        assert!(gmail.includes(&folder(Some(FolderRole::All), true)));
+        assert!(gmail.includes(&folder(None, true)));
+        assert!(!all.includes(&folder(None, false)));
     }
 }

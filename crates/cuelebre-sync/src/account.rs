@@ -65,6 +65,10 @@ pub struct AccountSettings {
     /// Mensajes por carpeta que se sincronizan; sin valor, todos.
     #[serde(default)]
     pub max_messages_per_folder: Option<u32>,
+    /// No sincroniza «Destacados» ni «Importantes», que en Gmail repiten
+    /// mensajes de otras carpetas.
+    #[serde(default)]
+    pub skip_virtual_folders: bool,
     /// Solo para servidores de prueba con certificados autofirmados.
     #[serde(default)]
     pub accept_invalid_certs: bool,
@@ -88,6 +92,7 @@ impl AccountSettings {
                 provider: "google".into(),
             },
             max_messages_per_folder: None,
+            skip_virtual_folders: true,
             accept_invalid_certs: false,
         }
     }
@@ -103,6 +108,7 @@ impl AccountSettings {
     pub fn sync_options(&self) -> SyncOptions {
         SyncOptions {
             max_messages_per_folder: self.max_messages_per_folder,
+            skip_virtual_folders: self.skip_virtual_folders,
         }
     }
 

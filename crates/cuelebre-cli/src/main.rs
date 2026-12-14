@@ -156,6 +156,7 @@ fn login_password(args: &[String]) -> AnyResult<()> {
         smtp: server(smtp_host, smtp_port, 465)?,
         auth: AuthMethod::Password,
         max_messages_per_folder: None,
+        skip_virtual_folders: false,
         accept_invalid_certs: false,
     };
     Keychain.set(email, &password)?;
