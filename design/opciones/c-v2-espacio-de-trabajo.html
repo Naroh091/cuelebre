@@ -667,6 +667,42 @@ table.tasks tr:first-child>*{border-top:0;color:var(--mut);font-size:12.5px}
 :root[data-density="compacta"] .gut,:root[data-density="compacta"] .row .av{width:26px;height:26px;font-size:10px}
 :root[data-density="compacta"] .row+.row::before{left:41px}
 :root[data-density="compacta"] .grp{padding-top:9px}
+
+/* ===== Ronda 5: tres niveles de permeado bien distintos; en «muy amplia» la luz atraviesa los paneles ===== */
+:root{--pl:1.1;--pw:135vw;--ph:100vh}
+:root[data-reach="muy"]{--pl:1.2;--pw:190vw;--ph:185vh}
+:root[data-reach="muy"][data-theme="light"]{--mut:hsl(var(--h) 13% 33%)}
+:root[data-reach="muy"][data-theme="dark"]{--mut:hsl(var(--h) 12% 76%)}
+/* El lienzo del dibujo baja más allá de la cabecera (el suelo continúa); la máscara decide cuánto se ve */
+.scene{height:calc((var(--hh) + 16px)*1.74);
+  -webkit-mask-image:radial-gradient(ellipse 74% 57.5% at 72% 15%,#000 38%,rgba(0,0,0,.8) 54%,rgba(0,0,0,.48) 70%,rgba(0,0,0,.2) 85%,transparent 100%);
+  mask-image:radial-gradient(ellipse 74% 57.5% at 72% 15%,#000 38%,rgba(0,0,0,.8) 54%,rgba(0,0,0,.48) 70%,rgba(0,0,0,.2) 85%,transparent 100%)}
+:root[data-reach="muy"] .scene{
+  -webkit-mask-image:radial-gradient(ellipse 82% 104% at 72% 9%,#000 36%,rgba(0,0,0,.27) 44%,rgba(0,0,0,.19) 56%,rgba(0,0,0,.1) 75%,transparent 100%);
+  mask-image:radial-gradient(ellipse 82% 104% at 72% 9%,#000 36%,rgba(0,0,0,.27) 44%,rgba(0,0,0,.19) 56%,rgba(0,0,0,.1) 75%,transparent 100%)}
+/* La misma luz, pintada dentro de los paneles con la geometría de la ventana (fondo fijo): sin escalón con los huecos */
+:root[data-reach="muy"] .panel,:root[data-reach="muy"] .tab.on,:root[data-reach="muy"] .reader,:root[data-reach="muy"] .dock{background-image:var(--veil,none);background-attachment:fixed}
+:root[data-reach="muy"] .dock{background-color:color-mix(in srgb,var(--bg2) 90%,transparent)}
+:root[data-reach="muy"] .dock::before{display:none}
+:root[data-reach="muy"] .dhead .ib{color:var(--ink)}
+/* En «amplia» y «muy amplia» la luz corre además a lo largo de la cabecera, y la caja de búsqueda la deja pasar un poco */
+.aura::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 125vw calc(var(--hh)*var(--bh,2)) at 100% 0,color-mix(in srgb,var(--a1) 55%,transparent) 0,color-mix(in srgb,var(--a1) 38%,transparent) 30%,color-mix(in srgb,var(--a1) 18%,transparent) 60%,color-mix(in srgb,var(--a1) 6%,transparent) 85%,transparent 100%)}
+:root[data-reach="contenida"] .aura::before{display:none}
+:root[data-reach="muy"]{--bh:1.1}
+:root:not([data-reach="contenida"]):not([data-scene="none"]) .search{background:color-mix(in srgb,var(--bg2) 82%,transparent)}
+/* Fichas del día en dos alturas, pegadas a la hoja: el bloque de fecha ocupa menos a lo ancho */
+:root{--c2:300px;--c3:480px}
+@media (max-width:1399px){:root{--c2:262px;--c3:400px}}
+@media (max-width:1199px){:root{--c2:254px;--c3:300px}}
+.dayline{gap:12px}
+.cal{margin-right:0}
+.dstack{display:grid;gap:3px;align-content:center;justify-items:start;min-width:0}
+.dstack>div{display:flex;gap:7px;align-items:center;height:21px}
+.dstack .dchip{font-size:12.5px;padding:1px 0;line-height:19px}
+.dstack .dchip.hot{padding:1px 9px}
+.dstack .dchip.more{padding:0 7px}
+:root[data-density="compacta"] .dstack{gap:1px}
+:root[data-density="compacta"] .dstack>div{height:20px}
 </style>
 </head>
 <body>
@@ -917,6 +953,9 @@ const THEMES={
 };
 const SCENES=[['none','Ninguna'],['solido','Color sólido'],['degradado','Degradado'],['cuelebre','Cuélebre'],['costa','Costa'],['hayedo','Hayedo'],['horreo','Hórreo'],['escamas','Escamas']];
 const LKEY='cuelebre.c.apariencia';
+/* Paradas del resplandor [radio, alfa] (las mismas que en el CSS de .aura). Dentro de los paneles se pinta con un factor y un tope. */
+const AU1=[[0,.92],[.2,.66],[.42,.4],[.64,.18],[.84,.06],[1,0]],AU2=[[0,.74],[.18,.52],[.38,.32],[.58,.16],[.78,.06],[.92,.015],[1,0]];
+const VEILF=.9,VEILCAP=.3;
 const LOOK0={mode:'auto',color:'genciana',scene:'cuelebre',time:'auto',follow:'no',reach:'amplia',grain:'sutil',density:'comoda'};
 const MQ=matchMedia('(prefers-color-scheme: dark)');
 function loadLook(){let o={};try{o=JSON.parse(localStorage.getItem(LKEY)||'{}')||{};}catch(e){o={};}
@@ -949,7 +988,7 @@ const SKY={
  anochecer:{top:'#222A56',low:'#8A5C86',sun:'#F7A369',sx:600,sy:'set',L:[[28,33],[30,23],[32,14]],fog:0,st:.45,mo:.55,lt:1,sh:0,ry:0,solid:36,pa:[.78,.25],au:['#9A6A96','#4A4F92'],dark:1},
  noche:{top:'#0B1130',low:'#1D2950',sun:'#1D2950',sx:600,sy:'set',L:[[26,24],[28,16],[30,9]],fog:.12,st:1,mo:1,lt:.85,sh:0,ry:0,solid:25,pa:[.9,.21],au:['#3B4A92','#27326E'],dark:1}};
 /* Dónde asoma el sol bajo en cada paisaje: [x, y] al amanecer (am) y al atardecer (pm) */
-const SUN={cuelebre:{am:[570,60],pm:[730,74]},costa:{am:[566,74],pm:[620,74]},hayedo:{am:[560,66],pm:[690,66]},horreo:{am:[500,58],pm:[752,60]},escamas:{am:[520,54],pm:[724,40]}};
+const SUN={cuelebre:{am:[570,60],pm:[730,74]},costa:{am:[566,74],pm:[620,74]},hayedo:{am:[560,66],pm:[690,66]},horreo:{am:[548,54],pm:[752,60]},escamas:{am:[520,54],pm:[724,40]}};
 const STARS=[[310,18,1.100],[352,44,.8],[398,12,1],[436,58,.8],[520,16,1.200],[548,40,.8],[590,64,.9],[622,22,1],[668,52,.8],[704,14,1.100],[742,66,.9],[776,36,1],[330,70,.7],[486,72,.7],[640,84,.6]];
 function momentAt(d){const h=d.getHours()+d.getMinutes()/60;let k='noche';for(const m of MOMENTS)if(h>=m.from)k=m.k;return k;}
 function curMoment(){return S.preview||(S.look.time==='auto'?momentAt(new Date()):S.look.time);}
@@ -975,7 +1014,7 @@ function sceneSVG(k,uid,thumb){
   <path class="f3" d="M684 61l1.800-17h5.400l1.800 17zM685.500 41h6v3h-6z"/><path class="beam" d="M686 42.500L548 28v26z"/><path class="lit" d="M686 37h5v4h-5z"/>
   <path class="k1" stroke-width="1.600" d="M296 98h40M372 108h58M250 120h50M478 94h30M508 116h70M392 132h46M586 102h34M318 142h60M560 138h40" opacity=".7"/>${fog}
   <path class="f4" d="M548 98c2-13 6-21 12-21s8 6 10 11 6 6 8 10z"/>
-  <path class="f4" d="M800 30c-30 0-58 2-76 10-14 6-10 22-18 34s-22 14-28 28-4 30-16 48h138z"/>
+  <path class="f4" d="M800 30c-30 0-58 2-76 10-14 6-10 22-18 34s-22 14-28 28-4 30-16 48v112h138z"/>
   <path class="k5" stroke-width="3.500" d="M800 30c-30 0-58 2-76 10"/>
   <path class="k1" stroke-width="2" d="M652 146c6-9 10-13 15-22M664 148c3-5 5-8 8-13" opacity=".8"/>`;}
  else if(k==='hayedo'){const tr=(x,w,c)=>`<path class="${c}" d="M${x} 150L${x+w*.2} 0h${w*.6}L${x+w} 150z"/>`;
@@ -991,13 +1030,13 @@ function sceneSVG(k,uid,thumb){
  else if(k==='horreo'){b=`<path class="f2" d="M0 150V84c60-20 120-24 190-6s120 14 190-10 130-20 200 0 130 10 220-12v94z"/>
   <path class="f3" d="M0 150v-34c90-22 180-20 280-6s170-28 290-30 150 22 230 20v50z"/>
   <path class="k1" stroke-width="2" stroke-dasharray="5 6" d="M556 88c-12 20-58 28-92 62" opacity=".6"/>
-  <path class="shd" d="M531 86h58l-118 34h-96zM636 92h6l-70 22h-30z"/>
+  <g transform="translate(18 0)"><path class="shd" d="M531 86h58l-118 34h-96zM636 92h6l-70 22h-30z"/>
   <path class="f4" d="M531 86l3-18h5l3 18zM577 86l3-18h5l3 18zM527 65h19v3.500h-19zM573 65h19v3.500h-19z"/>
   <rect class="f5" x="522" y="43" width="76" height="22"/>
   <path class="k1" stroke-width="1.200" d="M534 46v19M546 46v19M558 46v19M570 46v19M582 46v19" opacity=".5"/>
   <path class="f4" d="M511 46l32-25h34l32 25z"/>
   <path class="f4" d="M602 88v-11h8v4h8v7z"/>
-  <path class="f4" d="M637 94v-16a14 14 0 114 0v16z"/>
+  <path class="f4" d="M637 94v-16a14 14 0 114 0v16z"/></g>
   <path class="f4" d="M690 102V87l14-10 14 10v15z"/><path class="lit" d="M700 89h7v7h-7z"/>${fog}
   <path class="f4" d="M0 150v-12c120-14 260-4 380-6s240-22 420-10v28z"/>`;}
  else if(k==='escamas'){let sc='';for(let r=9;r>=0;r--){const y=22+r*14;for(let i=0;i<29;i++){const x=190+i*22+(r%2?11:0);sc+=`<circle class="${(i*7+r*3)%13===0?'f5':(i+r)%3?'f3':'f2'} sk" cx="${x}" cy="${y}" r="13"/>`;}}
@@ -1006,7 +1045,7 @@ function sceneSVG(k,uid,thumb){
   <path class="k3" stroke-width="2" d="M130 150C270 132 318 30 440 36S602 102 690 44 772 10 800 6"/>
   <path class="k2" stroke-width="2" d="M60 150C240 116 306 8 440 12S604 76 690 18 774-14 800-18"/>
   <g clip-path="url(#cl${uid})">${sc}</g><path class="k5" stroke-width="4" d="${e}"/>`;}
- return `<svg viewBox="${thumb?'340 0 460 150':'0 0 800 150'}" preserveAspectRatio="${thumb?'xMidYMid':'xMaxYMax'} slice" focusable="false" aria-hidden="true">${sky}${b}</svg>`;
+ return `<svg viewBox="${thumb?'340 0 460 150':'0 0 800 261'}" preserveAspectRatio="${thumb?'xMidYMid':'xMaxYMax'} slice" focusable="false" aria-hidden="true">${sky}${b}<rect class="${k==='costa'?'f2':k==='escamas'?'f3':'f4'}" y="149.500" width="800" height="112"/></svg>`;
 }
 function sceneHTML(k,uid,thumb){
  if(k==='none')return thumb?'<span class="nonev"></span>':'';
@@ -1023,7 +1062,9 @@ function applyLook(){const L=S.look,r=document.documentElement,t=THEMES[L.color]
  set('--h',t.h);set('--s',t.s+'%');set('--acc',a[0]);set('--acc-ink',a[1]);set('--acc-soft',a[2]);set('--acc-text',a[3]);set('--ac2',t.a2);
  const v=sceneVars(mk,L.scene,t);for(const k in v)set(k,v[k]);
  const m=SKY[mk],au=L.scene==='solido'?[v['--s7'],v['--s7']]:m.au;set('--a1',au[0]);set('--a2',au[1]);
- set('--pa',L.scene==='none'?0:m.pa[!!m.dark===(S.theme==='dark')?0:1]);r.dataset.reach=L.reach;
+ const pa=L.scene==='none'?0:m.pa[!!m.dark===(S.theme==='dark')?0:1];set('--pa',pa);r.dataset.reach=L.reach;
+ if(L.reach==='muy'&&pa){const op=pa*1.2,g=(c,st,geo)=>`radial-gradient(ellipse ${geo},${st.map(([q,al])=>`color-mix(in srgb,var(${c}) ${(Math.min(VEILCAP,al*op*VEILF)*100).toFixed(1)}%,transparent) ${q*100}%`).join(',')})`;
+  set('--veil',g('--a1',AU1,'48vw 36vh at 97% 0')+','+g('--a2',AU2,'190vw 185vh at 100% 0'));}else set('--veil','none');
  const sc=$('#scene');if(sc.dataset.k!==L.scene){sc.innerHTML=sceneHTML(L.scene,'m');sc.dataset.k=L.scene;}
  sc.setAttribute('aria-label','Escena decorativa de la cabecera: '+SCENES.find(x=>x[0]===L.scene)[1].toLowerCase()+', '+momentName(mk).toLowerCase());
 }
@@ -1059,9 +1100,8 @@ function tier(){return innerWidth>=1400?0:innerWidth>=1200?1:2;}
 function dayItems(){const inb=C.filter(c=>c.folder==='inbox'&&!c.snoozed);
  return [{k:'ap',n:S.pending.length,t:'por aprobar',hot:1,run:()=>openTab('agentes')},{k:'imp',n:inb.filter(c=>c.prio==='alta').length,t:'importantes',run:()=>A.filter({dataset:{f:'inbox'}})},
   {k:'un',n:inb.filter(c=>c.unread).length,t:'sin leer',run:()=>A.filter({dataset:{f:'unread'}})},{k:'pr',n:S.scheduled,t:'programados',run:()=>A.filter({dataset:{f:'scheduled'}})}].filter(x=>x.n>0);}
-function renderDay(){const T=tier(),it=dayItems(),max=[2,2,1][T],rest=it.slice(max);
- $('#dayline').innerHTML=`<button class="cal" data-act="tab" data-id="v:semana" aria-label="Hoy es lunes 14 de diciembre. Abrir la View Semana próxima" title="Lunes 14 de diciembre. Abrir «Semana próxima»"><span class="leaf">14</span><span class="cw"><b>${T?'lun':'lunes'}</b><span>${T?'dic':'diciembre'}</span></span></button>`+it.slice(0,max).map(x=>`<button class="dchip ${x.hot?'hot':''}" data-act="dayjump" data-k="${x.k}"><b>${x.n}</b> ${x.t}</button>`).join('')
-  +(rest.length?`<button class="dchip more" data-act="daymore" aria-haspopup="menu" aria-label="Ver ${rest.length} más: ${rest.map(x=>x.n+' '+x.t).join(', ')}">+${rest.length}</button>`:'');}
+function renderDay(){const T=tier(),it=dayItems(),max=2,rest=it.slice(max);
+ $('#dayline').innerHTML=`<button class="cal" data-act="tab" data-id="v:semana" aria-label="Hoy es lunes 14 de diciembre. Abrir la View Semana próxima" title="Lunes 14 de diciembre. Abrir «Semana próxima»"><span class="leaf">14</span><span class="cw"><b>${T?'lun':'lunes'}</b><span>${T?'dic':'diciembre'}</span></span></button>`+(it.length?'<div class="dstack">'+it.slice(0,2).map((x,i,a)=>`<div><button class="dchip ${x.hot?'hot':''}" data-act="dayjump" data-k="${x.k}"><b>${x.n}</b> ${x.t}</button>${i===a.length-1&&rest.length?`<button class="dchip more" data-act="daymore" aria-haspopup="menu" aria-label="Ver ${rest.length} más: ${rest.map(x=>x.n+' '+x.t).join(', ')}">+${rest.length}</button>`:''}</div>`).join('')+'</div>':'');}
 function fitTabs(){const st=$('#tabstrip');if(!st)return;const m=$('#tabmore');m.hidden=true;m.hidden=st.scrollWidth<=st.clientWidth+1;const on=st.querySelector('.tab.on');
  if(on){const l=on.offsetLeft,r=l+on.offsetWidth;if(l<st.scrollLeft)st.scrollLeft=l;else if(r>st.scrollLeft+st.clientWidth)st.scrollLeft=r-st.clientWidth;}
  $('#panel').classList.toggle('first',!!on&&on===st.firstElementChild&&st.scrollLeft<2);}
@@ -1363,7 +1403,7 @@ const A={
  sortmenu(el){openMenu(el,[{l:'Ordenar por prioridad',on:S.prio,run:()=>{S.prio=true;renderList();}},{l:'Más recientes primero',on:!S.prio,run:()=>{S.prio=false;renderList();}},{l:'Solo no leídos',on:!!S.onlyUnread,run:()=>{S.onlyUnread=!S.onlyUnread;renderList();renderReader();}}],'Ordenar y filtrar');},
  prov(el){const k=el.dataset.task,p=PROV[S.tasks[k]];openMenu(el,[{l:'Cambiar el proveedor en Ajustes de IA',i:'sliders',run:()=>{closeSearch();closeLayer();openTab('ia');}}],`<b>${TASKS[k]}</b><br>${p.n}, modelo ${p.m}<br>${p.local?'Se hizo en tu equipo. No salió nada.':'Remoto: el texto se envió a '+p.n+'.'}`);},
  dayjump(el){const x=dayItems().find(x=>x.k===el.dataset.k);x&&x.run();},
- daymore(el){openMenu(el,dayItems().slice([2,2,1][tier()]).map(x=>({l:x.n+' '+x.t,run:x.run})),'También hoy');},
+ daymore(el){openMenu(el,dayItems().slice(2).map(x=>({l:x.n+' '+x.t,run:x.run})),'También hoy');},
  closelook(){closeLook(true);},
  ap(el){if(el.dataset.k==='time'){clearTimeout(S.pt);S.preview=null;}setLook(el.dataset.k,el.dataset.v);},
  apfollow(){setLook('follow',S.look.follow==='si'?'no':'si');const b=$('[data-act="apfollow"]');b&&b.focus();},
@@ -1429,7 +1469,7 @@ const A={
   <p><b>Novedad: una mesa que se hace tuya.</b> La cabecera crece y ordena en una sola fila la fecha con lo que te espera hoy, la búsqueda y, a la derecha, una escena: color sólido, degradado o una de cinco ilustraciones, todas con grano fino. La escena sigue la hora de tu equipo, del amanecer a la noche; el color de la interfaz no cambia con ella salvo que lo pidas. Desde «Apariencia» eliges modo, uno de siete temas de color, escena, grano y densidad. Se guarda en tu equipo.</p>
   <p><b>A quién favorece:</b> a quien vive en el correo, lo usa para organizarse y quiere que su herramienta tenga carácter propio.</p>
   <p><b>Qué cuesta:</b> la cabecera con escena ocupa 92 px, el doble que una barra normal, y se los quita a la lista y a la lectura. Una ilustración puede distraer, y siete temas multiplican lo que hay que cuidar en contraste. Por eso existe la escena «Ninguna»: la cabecera baja a 56 px y, con el panel plegado, queda un cliente de correo normal.</p>
-  <p><b>La escena permea.</b> Su luz no se queda en la esquina: un resplandor amplio tiñe la cabecera, la fila de pestañas y el fondo del espacio, y se apaga poco a poco. En «Apariencia» eliges cuánto. La fecha es una hoja de calendario que abre «Semana próxima».</p>
+  <p><b>La escena permea.</b> Su luz no se queda en la esquina: un resplandor amplio tiñe la cabecera, la fila de pestañas y el fondo del espacio, y se apaga poco a poco. En «Apariencia» eliges cuánto: contenida, amplia o muy amplia, que deja entrar la luz también en la lista, la lectura y el panel derecho. La fecha es una hoja de calendario que abre «Semana próxima».</p>
   <p><b>Menos a la vista.</b> Filas planas, pestañas sin reborde, y lo secundario guardado: ordenar y filtrar están en un menú, y la procedencia de cada resultado de IA es un punto (relleno si se hizo en tu equipo, hueco con flecha si salió) que cuenta el detalle al pulsarlo.</p>
   <p>Sigue pidiendo pantalla ancha y tiene más conceptos que aprender que un cliente clásico. Cada resultado de IA dice con qué proveedor se hizo y si salió de tu equipo.</p>
   <div class="acts"><button class="btn pri" data-act="closedlg">Cerrar</button></div>`);},
