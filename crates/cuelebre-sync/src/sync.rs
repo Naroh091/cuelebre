@@ -36,6 +36,8 @@ pub enum SyncError {
     Store(#[from] StoreError),
     #[error("la carpeta «{0}» no tiene UIDVALIDITY")]
     MissingUidValidity(String),
+    #[error("la carpeta de la tarea ya no existe")]
+    TaskFolderMissing,
 }
 
 impl From<async_imap::error::Error> for SyncError {
@@ -68,6 +70,8 @@ pub struct AccountReport {
     pub folders: Vec<FolderReport>,
     /// Carpetas locales borradas porque ya no existen en el servidor.
     pub folders_removed: usize,
+    /// Tareas del usuario enviadas al servidor antes de comparar.
+    pub tasks: crate::tasks::TaskRunReport,
 }
 
 impl AccountReport {
@@ -180,6 +184,9 @@ pub async fn sync_folder(
         }
     }
 
+    // Lo que el usuario ha cambiado y el servidor aún no sabe se respeta.
+    let protected = store.protected_uids(folder.id)?;
+
     // Borrados: lo que está guardado y ya no existe en el servidor.
     let local_uids = store.uids(folder.id)?;
     let gone: Vec<u32> = local_uids
@@ -196,6 +203,9 @@ pub async fn sync_folder(
         .map(|message| (message.uid, message.flags))
         .collect();
     for (uid, (flags, modseq)) in &remote {
+        if protected.marks.contains(uid) {
+            continue;
+        }
         if local_flags.get(uid).is_some_and(|local| local != flags) {
             store.set_flags(folder.id, *uid, *flags, *modseq)?;
             report.flags_updated += 1;
@@ -207,7 +217,7 @@ pub async fn sync_folder(
     let mut new_uids: Vec<u32> = remote
         .keys()
         .copied()
-        .filter(|uid| !local_flags.contains_key(uid))
+        .filter(|uid| !local_flags.contains_key(uid) && !protected.removed.contains(uid))
         .collect();
     new_uids.sort_unstable();
     for batch in new_uids.rchunks(BODY_BATCH) {
@@ -257,9 +267,12 @@ pub async fn sync_session(
     store: &mut Store,
     account_id: &str,
 ) -> Result<AccountReport> {
+    // Primero lo pendiente del usuario, para comparar después con un servidor al día.
+    let tasks = crate::tasks::run_due_tasks(session, store, account_id).await?;
     let folders_removed = sync_folder_list(session, store, account_id).await?;
     let mut report = AccountReport {
         folders_removed,
+        tasks,
         ..AccountReport::default()
     };
     for folder in store.folders(account_id)? {

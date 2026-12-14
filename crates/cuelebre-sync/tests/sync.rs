@@ -5,9 +5,10 @@
 //! Cada prueba usa una cuenta propia, así que pueden ejecutarse en paralelo y
 //! repetirse sin reiniciar el servidor.
 
-use cuelebre_core::{FolderRole, Store};
+use cuelebre_core::{FolderRole, Mark, Store, TaskKind, TaskState};
 use cuelebre_sync::imap::{Auth, ImapConfig, ImapError, ImapSession, Security};
-use cuelebre_sync::sync::{WatchEvent, sync_account, sync_session, watch_account};
+use cuelebre_sync::sync::{WatchEvent, sync_account, sync_folder, sync_session, watch_account};
+use cuelebre_sync::tasks::run_due_tasks;
 use cuelebre_testkit::{Imap, PASSWORD};
 
 fn unique_user(test: &str) -> String {
@@ -391,11 +392,18 @@ fn server_flags(user: &str, folder: &str, uid: u32) -> String {
         .join("\n")
 }
 
+fn mark(folder_id: i64, uids: &[u32], mark: Mark, value: bool) -> TaskKind {
+    TaskKind::SetMark {
+        folder_id,
+        uids: uids.to_vec(),
+        mark,
+        value,
+    }
+}
+
 #[tokio::test]
 #[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
-async fn marks_are_applied_locally_and_on_the_server() {
-    use cuelebre_sync::actions::{Mark, set_mark};
-
+async fn marks_are_applied_locally_at_once_and_on_the_server_when_tasks_run() {
     let user = unique_user("marcas");
     seed(&user);
     let mut store = store_for(&user);
@@ -405,30 +413,29 @@ async fn marks_are_applied_locally_and_on_the_server() {
     sync_session(&mut session, &mut store, &user).await.unwrap();
     let inbox = store.folder_by_path(&user, "INBOX").unwrap().unwrap();
 
-    set_mark(
-        &mut session,
-        &mut store,
-        &inbox,
-        &[1, 2, 3],
-        Mark::Seen,
-        true,
-    )
-    .await
-    .unwrap();
-    set_mark(&mut session, &mut store, &inbox, &[2], Mark::Flagged, true)
-        .await
-        .unwrap();
-    set_mark(&mut session, &mut store, &inbox, &[3], Mark::Seen, false)
-        .await
-        .unwrap();
+    for kind in [
+        mark(inbox.id, &[1, 2, 3], Mark::Seen, true),
+        mark(inbox.id, &[2], Mark::Flagged, true),
+        mark(inbox.id, &[3], Mark::Seen, false),
+    ] {
+        store.enqueue_task(&user, &kind).unwrap();
+    }
 
+    // Efecto local inmediato; el servidor todavía no sabe nada.
     let local = |store: &Store, uid| store.flags(inbox.id, uid).unwrap().unwrap();
     assert!(local(&store, 1).seen && !local(&store, 1).flagged);
     assert!(local(&store, 2).seen && local(&store, 2).flagged);
     assert!(!local(&store, 3).seen);
+    assert!(!server_flags(&user, "INBOX", 2).contains("\\Flagged"));
+
+    let report = run_due_tasks(&mut session, &mut store, &user)
+        .await
+        .unwrap();
+    assert_eq!((report.done, report.failed), (3, 0));
     assert!(server_flags(&user, "INBOX", 1).contains("\\Seen"));
     assert!(server_flags(&user, "INBOX", 2).contains("\\Flagged"));
     assert!(!server_flags(&user, "INBOX", 3).contains("\\Seen"));
+    assert!(store.due_tasks(&user, i64::MAX).unwrap().is_empty());
 
     // Una sincronización posterior no encuentra nada que corregir.
     let report = sync_session(&mut session, &mut store, &user).await.unwrap();
@@ -450,33 +457,87 @@ async fn marks_are_applied_locally_and_on_the_server() {
 
 #[tokio::test]
 #[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
-async fn a_mark_the_server_rejects_is_undone_locally() {
-    use cuelebre_sync::actions::{Mark, set_mark};
-
+async fn a_task_the_server_rejects_is_undone_and_does_not_block_the_queue() {
     let user = unique_user("deshacer");
     seed(&user);
+    let mut imap = Imap::login(&user).unwrap();
+    imap.command("CREATE \"Temporal\"").unwrap();
+    let raw = cuelebre_testkit::to_crlf(
+        &std::fs::read(&cuelebre_testkit::fixture_paths().unwrap()[0]).unwrap(),
+    );
+    imap.append("Temporal", "", None, &raw).unwrap();
+
     let mut store = store_for(&user);
     let mut session = ImapSession::connect(&config(&user, Security::None))
         .await
         .unwrap();
     sync_session(&mut session, &mut store, &user).await.unwrap();
+    let temporal = store.folder_by_path(&user, "Temporal").unwrap().unwrap();
     let inbox = store.folder_by_path(&user, "INBOX").unwrap().unwrap();
 
     // La carpeta desaparece del servidor sin que el almacén local lo sepa.
-    let ghost = cuelebre_core::store::Folder {
-        path: "No existe".into(),
-        ..inbox.clone()
-    };
-    let result = set_mark(&mut session, &mut store, &ghost, &[1], Mark::Seen, true).await;
-    assert!(result.is_err());
-    assert!(!store.flags(inbox.id, 1).unwrap().unwrap().seen);
+    imap.command("DELETE \"Temporal\"").unwrap();
+    let doomed = store
+        .enqueue_task(&user, &mark(temporal.id, &[1], Mark::Seen, true))
+        .unwrap();
+    let fine = store
+        .enqueue_task(&user, &mark(inbox.id, &[1], Mark::Flagged, true))
+        .unwrap();
+    assert!(store.flags(temporal.id, 1).unwrap().unwrap().seen);
+
+    let report = run_due_tasks(&mut session, &mut store, &user)
+        .await
+        .unwrap();
+    session.logout().await.unwrap();
+    assert_eq!((report.done, report.failed), (1, 1));
+    assert!(!store.flags(temporal.id, 1).unwrap().unwrap().seen);
+    let doomed = store.task(doomed.id).unwrap().unwrap();
+    assert_eq!(doomed.state, TaskState::Failed);
+    assert!(doomed.last_error.is_some());
+    assert_eq!(store.task(fine.id).unwrap().unwrap().state, TaskState::Done);
+    assert!(server_flags(&user, "INBOX", 1).contains("\\Flagged"));
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn syncing_respects_changes_the_server_has_not_received_yet() {
+    let user = unique_user("pendiente");
+    let seeded = seed(&user) as u64;
+    let mut store = store_for(&user);
+    let mut session = ImapSession::connect(&config(&user, Security::Tls))
+        .await
+        .unwrap();
+    sync_session(&mut session, &mut store, &user).await.unwrap();
+    let inbox = store.folder_by_path(&user, "INBOX").unwrap().unwrap();
+
+    store
+        .enqueue_task(&user, &mark(inbox.id, &[2], Mark::Flagged, true))
+        .unwrap();
+    store.enqueue_trash(&user, inbox.id, &[4, 5]).unwrap();
+
+    // Se sincroniza la carpeta sin haber enviado las tareas, como ocurriría
+    // si la conexión hubiera fallado justo antes.
+    let inbox = store.folder_by_path(&user, "INBOX").unwrap().unwrap();
+    let report = sync_folder(&mut session, &mut store, &user, &inbox)
+        .await
+        .unwrap();
+    assert_eq!((report.added, report.flags_updated), (0, 0));
+    assert!(store.flags(inbox.id, 2).unwrap().unwrap().flagged);
+    assert_eq!(store.message_count(inbox.id).unwrap(), seeded - 2);
+
+    // Al sincronizar la cuenta entera se envían y todo cuadra con el servidor.
+    let report = sync_session(&mut session, &mut store, &user).await.unwrap();
+    session.logout().await.unwrap();
+    assert_eq!((report.tasks.done, report.tasks.failed), (2, 0));
+    let trash = store.folder_by_path(&user, "Trash").unwrap().unwrap();
+    assert_eq!(store.message_count(trash.id).unwrap(), 2);
+    assert_eq!(store.message_count(inbox.id).unwrap(), seeded - 2);
+    assert!(server_flags(&user, "INBOX", 2).contains("\\Flagged"));
 }
 
 #[tokio::test]
 #[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
 async fn moving_and_trashing_messages() {
-    use cuelebre_sync::actions::{TrashOutcome, move_messages, trash};
-
     let user = unique_user("mover");
     let seeded = seed(&user) as u64;
     let mut store = store_for(&user);
@@ -489,8 +550,15 @@ async fn moving_and_trashing_messages() {
 
     // Mover: sale del origen al instante y llega al destino al sincronizar.
     let (inbox, archive) = (folder(&store, "INBOX"), folder(&store, "Archive"));
-    move_messages(&mut session, &mut store, &inbox, &[4, 5, 6], &archive)
-        .await
+    store
+        .enqueue_task(
+            &user,
+            &TaskKind::Move {
+                folder_id: inbox.id,
+                uids: vec![4, 5, 6],
+                destination_id: archive.id,
+            },
+        )
         .unwrap();
     assert_eq!(count(&store, "INBOX"), seeded - 3);
     sync_session(&mut session, &mut store, &user).await.unwrap();
@@ -503,11 +571,8 @@ async fn moving_and_trashing_messages() {
     assert_eq!((threads.len(), threads[0].message_count), (1, 3));
 
     // Papelera: primero se mueve, y desde la papelera se borra del todo.
-    let inbox = folder(&store, "INBOX");
-    let outcome = trash(&mut session, &mut store, &user, &inbox, &[1])
-        .await
-        .unwrap();
-    assert_eq!(outcome, TrashOutcome::Moved);
+    let task = store.enqueue_trash(&user, inbox.id, &[1]).unwrap();
+    assert!(matches!(task.kind, TaskKind::Move { .. }));
     sync_session(&mut session, &mut store, &user).await.unwrap();
     assert_eq!(
         (count(&store, "INBOX"), count(&store, "Trash")),
@@ -516,10 +581,8 @@ async fn moving_and_trashing_messages() {
 
     let trash_folder = folder(&store, "Trash");
     let uid = store.uids(trash_folder.id).unwrap()[0];
-    let outcome = trash(&mut session, &mut store, &user, &trash_folder, &[uid])
-        .await
-        .unwrap();
-    assert_eq!(outcome, TrashOutcome::Deleted);
+    let task = store.enqueue_trash(&user, trash_folder.id, &[uid]).unwrap();
+    assert!(matches!(task.kind, TaskKind::Delete { .. }));
     let report = sync_session(&mut session, &mut store, &user).await.unwrap();
     session.logout().await.unwrap();
     assert_eq!(count(&store, "Trash"), 0);

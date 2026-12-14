@@ -2,9 +2,9 @@
 
 //! Motor de sincronización de Cuelebre.
 
-pub mod actions;
 pub mod imap;
 pub mod smtp;
 pub mod sync;
+pub mod tasks;
 
 pub use cuelebre_core::VERSION;

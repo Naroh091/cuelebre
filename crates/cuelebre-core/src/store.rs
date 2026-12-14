@@ -133,6 +133,26 @@ const MIGRATIONS: &[&str] = &[
         tokenize = 'unicode61 remove_diacritics 2'
     );
     ",
+    // 2: cola de tareas pendientes de aplicar en el servidor.
+    r"
+    CREATE TABLE task (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id      TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+        -- Carpeta de la que salen los mensajes; si desaparece, la tarea sobra.
+        folder_id       INTEGER REFERENCES folder(id) ON DELETE CASCADE,
+        -- La tarea y lo necesario para deshacer su efecto local, en JSON.
+        kind            TEXT NOT NULL,
+        undo            TEXT NOT NULL DEFAULT '[]',
+        state           TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (state IN ('pending', 'done', 'failed')),
+        attempts        INTEGER NOT NULL DEFAULT 0,
+        last_error      TEXT,
+        created_at      INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at      INTEGER NOT NULL DEFAULT (unixepoch()),
+        next_attempt_at INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX task_pending ON task (account_id, id) WHERE state = 'pending';
+    ",
 ];
 
 /// Errores del almacén.
@@ -424,9 +444,68 @@ fn threads_in_folder(conn: &Connection, folder_id: i64) -> Result<Vec<i64>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Actualiza las marcas de un mensaje dentro de la conexión o transacción dada.
+pub(crate) fn set_flags_in(
+    conn: &Connection,
+    folder_id: i64,
+    uid: u32,
+    flags: MessageFlags,
+    modseq: Option<u64>,
+) -> Result<bool> {
+    let thread_id: Option<Option<i64>> = conn
+        .query_row(
+            "UPDATE message SET seen = ?3, flagged = ?4, answered = ?5, draft = ?6, deleted = ?7,
+                                modseq = coalesce(?8, modseq)
+             WHERE folder_id = ?1 AND uid = ?2 RETURNING thread_id",
+            params![
+                folder_id,
+                uid,
+                flags.seen,
+                flags.flagged,
+                flags.answered,
+                flags.draft,
+                flags.deleted,
+                modseq.map(|value| value as i64),
+            ],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(Some(thread_id)) = thread_id {
+        refresh_thread(conn, thread_id)?;
+    }
+    Ok(thread_id.is_some())
+}
+
+/// Borra mensajes de una carpeta dentro de la conexión o transacción dada.
+pub(crate) fn delete_messages_in(conn: &Connection, folder_id: i64, uids: &[u32]) -> Result<usize> {
+    let mut deleted = 0;
+    let mut threads: Vec<i64> = Vec::new();
+    for uid in uids {
+        let row: Option<(i64, Option<i64>)> = conn
+            .query_row(
+                "DELETE FROM message WHERE folder_id = ?1 AND uid = ?2
+                     RETURNING id, thread_id",
+                params![folder_id, uid],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, thread_id)) = row {
+            conn.execute("DELETE FROM message_fts WHERE rowid = ?1", [id])?;
+            threads.extend(thread_id);
+            deleted += 1;
+        }
+    }
+    threads.sort_unstable();
+    threads.dedup();
+    for thread_id in threads {
+        refresh_thread(conn, thread_id)?;
+    }
+    Ok(deleted)
+}
+
 /// Almacén local. Una instancia equivale a una conexión de escritura.
 pub struct Store {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 impl Store {
@@ -527,7 +606,19 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Una carpeta por su ruta.
+    /// Una carpeta por su identificador.
+    pub fn folder(&self, folder_id: i64) -> Result<Option<Folder>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {FOLDER_COLUMNS} FROM folder WHERE id = ?1"),
+                [folder_id],
+                folder_from_row,
+            )
+            .optional()?)
+    }
+
+    /// Una carpeta por su ruta en el servidor.
     pub fn folder_by_path(&self, account_id: &str, path: &str) -> Result<Option<Folder>> {
         Ok(self
             .conn
@@ -581,6 +672,13 @@ impl Store {
             )?;
             let threads = threads_in_folder(&tx, folder_id)?;
             tx.execute("DELETE FROM message WHERE folder_id = ?1", [folder_id])?;
+            // Las tareas pendientes apuntaban a UID que ya no valen.
+            tx.execute(
+                "UPDATE task SET state = 'failed', updated_at = unixepoch(),
+                        last_error = 'la carpeta cambió en el servidor antes de aplicar la tarea'
+                 WHERE folder_id = ?1 AND state = 'pending'",
+                [folder_id],
+            )?;
             for thread_id in threads {
                 refresh_thread(&tx, thread_id)?;
             }
@@ -741,29 +839,7 @@ impl Store {
         flags: MessageFlags,
         modseq: Option<u64>,
     ) -> Result<bool> {
-        let thread_id: Option<Option<i64>> = self
-            .conn
-            .query_row(
-            "UPDATE message SET seen = ?3, flagged = ?4, answered = ?5, draft = ?6, deleted = ?7,
-                                modseq = coalesce(?8, modseq)
-             WHERE folder_id = ?1 AND uid = ?2 RETURNING thread_id",
-            params![
-                folder_id,
-                uid,
-                flags.seen,
-                flags.flagged,
-                flags.answered,
-                flags.draft,
-                flags.deleted,
-                modseq.map(|value| value as i64),
-            ],
-            |row| row.get(0),
-        )
-        .optional()?;
-        if let Some(Some(thread_id)) = thread_id {
-            refresh_thread(&self.conn, thread_id)?;
-        }
-        Ok(thread_id.is_some())
+        set_flags_in(&self.conn, folder_id, uid, flags, modseq)
     }
 
     /// Marcas guardadas de un mensaje. `None` si no existe.
@@ -790,28 +866,7 @@ impl Store {
     /// Borra los mensajes de una carpeta con esos UID (expurgados en el servidor).
     pub fn delete_messages(&mut self, folder_id: i64, uids: &[u32]) -> Result<usize> {
         let tx = self.conn.transaction()?;
-        let mut deleted = 0;
-        let mut threads: Vec<i64> = Vec::new();
-        for uid in uids {
-            let row: Option<(i64, Option<i64>)> = tx
-                .query_row(
-                    "DELETE FROM message WHERE folder_id = ?1 AND uid = ?2
-                     RETURNING id, thread_id",
-                    params![folder_id, uid],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .optional()?;
-            if let Some((id, thread_id)) = row {
-                tx.execute("DELETE FROM message_fts WHERE rowid = ?1", [id])?;
-                threads.extend(thread_id);
-                deleted += 1;
-            }
-        }
-        threads.sort_unstable();
-        threads.dedup();
-        for thread_id in threads {
-            refresh_thread(&tx, thread_id)?;
-        }
+        let deleted = delete_messages_in(&tx, folder_id, uids)?;
         tx.commit()?;
         Ok(deleted)
     }

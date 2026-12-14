@@ -5,9 +5,11 @@
 pub mod mime;
 pub mod model;
 pub mod store;
+pub mod task;
 
 pub use model::{Address, FolderRole, MessageFlags};
 pub use store::{Store, StoreError};
+pub use task::{Mark, Task, TaskKind, TaskState};
 
 /// Versión del núcleo.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
