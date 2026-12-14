@@ -1,8 +1,10 @@
 <script lang="ts">
   // Un mensaje del hilo: cabecera que pliega y despliega, destinatarios, adjuntos (solo listados) y cuerpo.
   import { app } from '../lib/app.svelte';
+  import { compose, type ComposeMode } from '../lib/compose.svelte';
   import type { Address, Message } from '../lib/api';
   import { addrName, fileExt, fileSize, fullTime, initials, msgTime, shortName } from '../lib/format';
+  import Icon from './Icon.svelte';
   import MessageBody from './MessageBody.svelte';
 
   let { message: m }: { message: Message } = $props();
@@ -12,6 +14,11 @@
   const fromName = $derived(from ? (app.isSelf(from) ? 'Tú' : addrName(from)) : 'Remitente desconocido');
   const short = (list: Address[]) => list.map((a) => (app.isSelf(a) ? 'ti' : shortName(a))).join(', ');
   const files = $derived(m.attachments.filter((a) => !a.inline));
+
+  function respond(mode: Exclude<ComposeMode, 'new'>) {
+    const t = app.openThread;
+    if (t) compose.respond(mode, t, m);
+  }
 
   function toggle() {
     if (open) app.expanded.delete(m.id);
@@ -47,6 +54,11 @@
         </ul>
       {/if}
       <MessageBody message={m} />
+      <div class="acts" role="group" aria-label={`Responder al mensaje de ${fromName}`}>
+        <button onclick={() => respond('reply')}><Icon name="reply" size={14} /> Responder</button>
+        {#if m.to.length + m.cc.length > 1}<button onclick={() => respond('replyAll')}><Icon name="replyall" size={14} /> A todos</button>{/if}
+        <button onclick={() => respond('forward')}><Icon name="forward" size={14} /> Reenviar</button>
+      </div>
     </div>
   {/if}
 </section>
@@ -130,6 +142,23 @@
     border-radius: 4px;
     background: var(--bg3);
     color: var(--ink2);
+  }
+  .acts {
+    display: flex;
+    gap: 2px;
+    margin: 12px 0 0 -7px;
+  }
+  .acts button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    font-size: 12.5px;
+    color: var(--mut);
+  }
+  .acts button:hover {
+    background: var(--bg1);
+    color: var(--acc-text);
   }
   .an small {
     display: block;

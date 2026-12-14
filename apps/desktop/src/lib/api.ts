@@ -49,6 +49,8 @@ export type Message = {
   from: Address[];
   to: Address[];
   cc: Address[];
+  /** A quién pidió el remitente que se responda; normalmente vacío. */
+  replyTo: Address[];
   flags: Flags;
   attachments: Attachment[];
   text: string | null;
@@ -57,6 +59,18 @@ export type Message = {
 export type SyncState = 'syncing' | 'idle' | 'offline' | 'error';
 export type SyncStatus = { accountId: string; state: SyncState; message: string | null; lastSync: number | null };
 export type Mark = 'seen' | 'flagged';
+/** Mensaje por enviar. Solo texto plano; el remitente lo pone el núcleo (la cuenta). */
+export type Draft = {
+  accountId: string;
+  to: Address[];
+  cc: Address[];
+  bcc: Address[];
+  subject: string;
+  text: string;
+  /** `id` del mensaje al que se responde (el núcleo pone las cabeceras del hilo); nulo en mensajes nuevos y reenvíos. */
+  replyToMessageId: number | null;
+};
+export type SendResult = { warning: string | null };
 export type SyncedEvent = { accountId: string; added: number; removed: number; flagsUpdated: number };
 
 /** Lo que ofrece un backend, sea el real o el de mentira. */
@@ -78,6 +92,8 @@ export interface Backend {
   addGmailAccount(): Promise<Account>;
   /** Quita la cuenta de este equipo (correo guardado y credenciales); no borra nada en el servidor. */
   removeAccount(accountId: string): Promise<void>;
+  /** Rechaza con un texto en español si no se envió nada. Si resuelve con `warning`, el mensaje sí salió. */
+  sendMessage(draft: Draft): Promise<SendResult>;
   onSynced(handler: (e: SyncedEvent) => void): Promise<() => void>;
   onSyncStatus(handler: (s: SyncStatus) => void): Promise<() => void>;
 }
@@ -103,6 +119,7 @@ async function tauriBackend(): Promise<Backend> {
     canAddGmailAccount: () => invoke<boolean>('can_add_gmail_account'),
     addGmailAccount: () => invoke<Account>('add_gmail_account'),
     removeAccount: (accountId) => invoke<void>('remove_account', { accountId }),
+    sendMessage: (draft) => invoke<SendResult>('send_message', { draft }),
     onSynced: (handler) => listen<SyncedEvent>('cuelebre://synced', (e) => handler(e.payload)),
     onSyncStatus: (handler) => listen<SyncStatus>('cuelebre://sync-status', (e) => handler(e.payload)),
   };

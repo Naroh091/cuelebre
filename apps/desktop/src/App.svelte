@@ -1,6 +1,7 @@
 <script lang="ts">
   // Armazón de la app: cabecera con escena, carril, espacio de trabajo (lista y lectura), panel derecho y barra de estado.
   import { app } from './lib/app.svelte';
+  import { compose } from './lib/compose.svelte';
   import { look } from './lib/look.svelte';
   import { ui } from './lib/ui.svelte';
   import AppearancePanel from './components/AppearancePanel.svelte';
@@ -110,6 +111,18 @@
       case 'Enter':
         if (onControl || !app.cursorThread) return;
         void app.open(app.cursorThread);
+        break;
+      case 'c':
+        compose.startNew();
+        break;
+      case 'r':
+        compose.respondLast('reply');
+        break;
+      case 'a':
+        compose.respondLast('replyAll');
+        break;
+      case 'f':
+        compose.respondLast('forward');
         break;
       case 'e':
         if (t) void app.archive(t);

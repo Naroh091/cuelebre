@@ -1,6 +1,7 @@
 <script lang="ts">
   // Paleta de órdenes: solo las que existen de verdad (carpetas, apariencia, acciones sobre el hilo, buscar, cuentas).
   import { app } from '../lib/app.svelte';
+  import { compose } from '../lib/compose.svelte';
   import { folderIcon, folderName } from '../lib/format';
   import { look } from '../lib/look.svelte';
   import { SCENES, THEMES, type ThemeKey } from '../lib/scene';
@@ -29,6 +30,12 @@
       for (const f of app.sortedFolders(t.accountId)) {
         if (f.role === null || f.role === 'junk' || f.role === 'inbox') out.push({ label: `Mover ${about} a ${folderName(f)}`, icon: 'move', run: () => void app.moveTo(t, f) });
       }
+    }
+    if (app.accounts.length) out.push({ label: 'Redactar un mensaje nuevo', icon: 'draft', key: 'C', run: () => compose.startNew() });
+    if (app.openThread && app.messages.length) {
+      out.push({ label: 'Responder', icon: 'reply', key: 'R', run: () => compose.respondLast('reply') });
+      out.push({ label: 'Responder a todos', icon: 'replyall', key: 'A', run: () => compose.respondLast('replyAll') });
+      out.push({ label: 'Reenviar', icon: 'forward', key: 'F', run: () => compose.respondLast('forward') });
     }
     if (app.accounts.length) {
       out.push({ label: 'Buscar en el correo', icon: 'search', key: '/', run: () => document.getElementById('q')?.focus() });

@@ -38,7 +38,8 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 
 Leer el correo de las cuentas guardadas, buscar, marcar como leído o
 destacado, archivar, mover y enviar a la papelera, con sincronización en
-segundo plano. Redactar y responder aún no están.
+segundo plano. También redactar, responder y reenviar en texto plano; sin
+adjuntos ni borradores guardados por ahora.
 
 Los fallos de la interfaz salen por la terminal con el prefijo `[interfaz]`.
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Carril izquierdo: cuentas reales y sus carpetas, ordenadas por papel y con el contador de no leídos.
   import { app } from '../lib/app.svelte';
+  import { compose } from '../lib/compose.svelte';
   import type { Account } from '../lib/api';
   import { accountColor, folderIcon, folderName } from '../lib/format';
   import { ui } from '../lib/ui.svelte';
@@ -37,8 +38,8 @@
 </script>
 
 <nav class="rail scroll" aria-label="Cuentas y carpetas">
-  <button class="btn pri compose" disabled title="El redactor llegará en una próxima versión">
-    <Icon name="draft" /> Redactar <small>Próximamente</small>
+  <button class="btn pri compose" onclick={() => compose.startNew()} title="Escribir un mensaje nuevo (C)">
+    <Icon name="draft" /> Redactar <kbd>C</kbd>
   </button>
 
   {#if app.accounts.length > 1}
@@ -84,10 +85,10 @@
     border-radius: var(--r2);
     flex: none;
   }
-  .compose small {
-    font-weight: 500;
-    font-size: 11.500px;
-    opacity: 0.9;
+  .compose kbd {
+    border-color: color-mix(in srgb, var(--acc-ink) 45%, transparent);
+    background: none;
+    color: inherit;
   }
   .acc {
     display: flex;

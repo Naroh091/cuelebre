@@ -1,7 +1,8 @@
 // Backend de mentira para desarrollar y probar en un navegador normal (fuera de Tauri).
 // Mismas personas y conversaciones que la maqueta, en dos cuentas. Las acciones modifican este estado.
 // Parámetros de la URL: ?vacio=1 (ninguna cuenta), ?muchos=1 (bandeja larga para probar la carga por páginas),
-// ?sinoauth=1 (como si faltaran los datos de la aplicación de Google), ?oauthfalla=1 (añadir cuenta falla).
+// ?sinoauth=1 (como si faltaran los datos de la aplicación de Google), ?oauthfalla=1 (añadir cuenta falla),
+// ?enviofalla=1 (enviar rechaza), ?envioaviso=1 (enviar resuelve con un aviso).
 import type {
   Account,
   Address,
@@ -30,6 +31,7 @@ const P = {
   helena: { name: 'Helena Vidal', email: 'helena@estudio.example' },
   nalon: { name: 'Envíos Nalón', email: 'avisos@nalon-envios.example' },
   hoja: { name: 'La Hoja del Lunes', email: 'boletin@hojadellunes.example' },
+  redaccion: { name: 'Redacción de La Hoja', email: 'redaccion@hojadellunes.example' },
   banco: { name: 'Banco del Sella', email: 'avisos@bancodelsella.example' },
   dominios: { name: 'Dominios Cantábrico', email: 'facturacion@dominioscantabrico.example' },
   trenes: { name: 'Trenes del Norte', email: 'billetes@trenesdelnorte.example' },
@@ -79,6 +81,7 @@ type Msg = {
   f: Who;
   to: Who[];
   cc?: Who[];
+  replyTo?: Who[];
   d: number;
   text?: string;
   html?: string;
@@ -152,7 +155,7 @@ const CONVS: Conv[] = [
   },
   {
     acc: 'c', folder: 1, subject: 'La Hoja del Lunes n.º 212: diez años de correo lento',
-    msgs: [{ f: 'hoja', to: ['ana'], d: at(0, '7:00'), seen: true, html: HTML_BOLETIN, text: 'Diez años de correo lento. Esta semana hablamos con quien decidió contestar solo dos veces al día.' }],
+    msgs: [{ f: 'hoja', to: ['ana'], d: at(0, '7:00'), seen: true, replyTo: ['redaccion'], html: HTML_BOLETIN, text: 'Diez años de correo lento. Esta semana hablamos con quien decidió contestar solo dos veces al día.' }],
   },
   {
     acc: 'c', folder: 1, subject: '¿Comemos el viernes?',
@@ -249,6 +252,7 @@ function build(): Stored[] {
         from: [P[m.f]],
         to: m.to.map((w) => P[w]),
         cc: (m.cc ?? []).map((w) => P[w]),
+        replyTo: (m.replyTo ?? []).map((w) => P[w]),
         flags: { seen: mine || !!m.seen, flagged: !!m.flagged, answered: !!m.answered, draft: c.folder === 102 || c.folder === 3, deleted: false },
         attachments,
         text,
@@ -413,6 +417,40 @@ export function mockBackend(): Backend {
     async removeAccount(accountId) {
       await wait(60);
       accounts = accounts.filter((a) => a.id !== accountId);
+    },
+    async sendMessage(draft) {
+      await wait(900);
+      const account = accounts.find((a) => a.id === draft.accountId);
+      if (!account) throw 'La cuenta ya no está en este equipo.';
+      const all = [...draft.to, ...draft.cc, ...draft.bcc];
+      if (!all.length) throw 'El mensaje no tiene destinatarios.';
+      const bad = all.find((a) => !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(a.email));
+      if (bad) throw `La dirección «${bad.email}» no es válida.`;
+      if (params.has('enviofalla')) throw 'El servidor de salida ha rechazado la conexión. No se ha enviado nada.';
+      const sent = folderDefs.find((f) => f.accountId === account.id && f.role === 'sent');
+      if (sent) {
+        const original = msgs.find((m) => m.id === draft.replyToMessageId);
+        msgs.push({
+          id: Math.max(0, ...msgs.map((m) => m.id)) + 1,
+          threadId: original?.threadId ?? Math.max(0, ...msgs.map((m) => m.threadId)) + 1,
+          accountId: account.id,
+          folderId: sent.id,
+          uid: Math.max(0, ...msgs.filter((m) => m.folderId === sent.id).map((m) => m.uid)) + 1,
+          subject: original?.subject ?? draft.subject,
+          snippet: draft.text.replace(/\s+/g, ' ').slice(0, 140),
+          date: Math.floor(Date.now() / 1000),
+          from: [{ name: account.displayName, email: account.email }],
+          to: draft.to,
+          cc: draft.cc,
+          replyTo: [],
+          flags: { seen: true, flagged: false, answered: false, draft: false, deleted: false },
+          attachments: [],
+          text: draft.text,
+          html: null,
+        });
+        setTimeout(() => syncedHandlers.forEach((h) => h({ accountId: account.id, added: 1, removed: 0, flagsUpdated: 0 })), 500);
+      }
+      return { warning: params.has('envioaviso') ? 'El mensaje se ha enviado, pero no se ha podido guardar la copia en Enviados.' : null };
     },
   };
 }

@@ -2,7 +2,7 @@
 // La interfaz no guarda datos por su cuenta: pinta lo que devuelve el núcleo, aplica cada acción al momento
 // (optimista) y recarga cuando llega el aviso de sincronización.
 import { SvelteSet } from 'svelte/reactivity';
-import { api, errorText, type Account, type Address, type Backend, type Folder, type FolderRole, type Message, type SyncStatus, type Thread } from './api';
+import { api, errorText, type Account, type Address, type Backend, type Draft, type SendResult, type Folder, type FolderRole, type Message, type SyncStatus, type Thread } from './api';
 import { folderName, sortFolders } from './format';
 
 export const PAGE = 50;
@@ -326,6 +326,11 @@ class AppState {
     try {
       const msgs = await this.#api.getThread(t.id, this.#contextFolder(t));
       if (token !== this.#openToken) return;
+      // Lo que llega nuevo con una sincronización (por ejemplo, tu respuesta recién enviada) se muestra desplegado.
+      if (keep) {
+        const had = new Set(this.messages.map((m) => m.id));
+        for (const m of msgs) if (!had.has(m.id)) this.expanded.add(m.id);
+      }
       this.messages = msgs;
       if (!keep) {
         const last = msgs[msgs.length - 1];
@@ -459,12 +464,17 @@ class AppState {
     }
   }
 
+  /** Envía un mensaje. Si rechaza, no se envió nada y quien llama conserva el texto. */
+  send(draft: Draft): Promise<SendResult> {
+    return this.#api.sendMessage(draft);
+  }
+
   // ---------- Avisos ----------
 
-  say(text: string, bad = false) {
+  say(text: string, bad = false, ms = bad ? 7000 : 3200) {
     clearTimeout(this.#toastTimer);
     this.toast = { text, bad };
-    this.#toastTimer = setTimeout(() => (this.toast = null), bad ? 7000 : 3200);
+    this.#toastTimer = setTimeout(() => (this.toast = null), ms);
   }
 }
 
