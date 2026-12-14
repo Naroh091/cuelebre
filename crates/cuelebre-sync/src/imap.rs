@@ -8,6 +8,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_imap::extensions::idle::IdleResponse;
 use async_imap::types::NameAttribute;
 use cuelebre_core::FolderRole;
 use futures::TryStreamExt;
@@ -221,6 +222,15 @@ fn role_of(path: &str, attributes: &[NameAttribute<'_>]) -> Option<FolderRole> {
     })
 }
 
+/// Por qué terminó una espera con IDLE.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdleOutcome {
+    /// El servidor avisó de un cambio en la carpeta.
+    Changed,
+    /// Pasó el tiempo máximo sin avisos.
+    TimedOut,
+}
+
 /// Una sesión IMAP autenticada.
 pub struct ImapSession {
     pub(crate) session: RawSession,
@@ -316,6 +326,41 @@ impl ImapSession {
             .collect();
         folders.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(folders)
+    }
+
+    /// Espera con IDLE (RFC 2177) a que cambie algo en una carpeta.
+    ///
+    /// Consume la sesión porque mientras dura la espera no admite otras
+    /// órdenes; la devuelve al terminar. Si hay un error la conexión se da por
+    /// perdida y hay que volver a conectar. `timeout` debe quedar por debajo
+    /// de los 29 minutos que los servidores toleran sin actividad.
+    pub async fn idle(mut self, folder: &str, timeout: Duration) -> Result<(Self, IdleOutcome)> {
+        if !self.has_capability("IDLE") {
+            return Err(ImapError::Unsupported("IDLE"));
+        }
+        self.session.select(folder).await?;
+        let mut handle = self.session.idle();
+        handle.init().await?;
+        let (wait, _interrupt) = handle.wait_with_timeout(timeout);
+        let outcome = match wait.await? {
+            IdleResponse::NewData(_) => IdleOutcome::Changed,
+            IdleResponse::Timeout | IdleResponse::ManualInterrupt => IdleOutcome::TimedOut,
+        };
+        let session = handle.done().await?;
+        Ok((
+            Self {
+                session,
+                capabilities: self.capabilities,
+            },
+            outcome,
+        ))
+    }
+
+    /// Guarda un mensaje completo en una carpeta, por ejemplo la copia de un
+    /// envío en «Enviados». `seen` lo deja marcado como leído.
+    pub async fn append(&mut self, folder: &str, raw: &[u8], seen: bool) -> Result<()> {
+        let flags = seen.then_some("(\\Seen)");
+        Ok(self.session.append(folder, flags, None, raw).await?)
     }
 
     /// Cierra la sesión de forma ordenada.

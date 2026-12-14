@@ -17,8 +17,8 @@ Cliente de correo de escritorio, rápido y local, con IA opcional y control por 
 
 | Crate | Contenido |
 |---|---|
-| `crates/cuelebre-core` | Dominio, base de datos local y API del núcleo |
-| `crates/cuelebre-sync` | Motor de sincronización (IMAP, SMTP) |
+| `crates/cuelebre-core` | Modelo de datos, lectura MIME y almacén SQLite con hilos y búsqueda |
+| `crates/cuelebre-sync` | Conexión IMAP, sincronización, vigilancia con IDLE y envío por SMTP |
 | `crates/cuelebre-cli` | CLI `cuelebre` |
 | `crates/cuelebre-mcp` | Servidor MCP |
 | `crates/cuelebre-testkit` | Utilidades para pruebas contra el servidor de correo local |
@@ -44,6 +44,8 @@ cargo xtask mail reset
 export CUELEBRE_PASSWORD=cuelebre
 cargo run -p cuelebre-cli -- sync prueba.db ana@cuelebre.test 127.0.0.1 31993 tls --accept-invalid-certs
 cargo run -p cuelebre-cli -- search prueba.db ana@cuelebre.test presentación
+cargo run -p cuelebre-cli -- threads prueba.db ana@cuelebre.test
+cargo run -p cuelebre-cli -- watch prueba.db ana@cuelebre.test 127.0.0.1 31993 tls --accept-invalid-certs
 ```
 
 Consulta [CONTRIBUTING.md](CONTRIBUTING.md) antes de enviar cambios.

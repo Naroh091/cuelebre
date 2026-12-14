@@ -260,6 +260,170 @@ fn names_and_emails(lists: &[&[Address]]) -> String {
         .join(" ")
 }
 
+/// Fila resumida de un hilo, para la lista de conversaciones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadSummary {
+    pub id: i64,
+    /// Asunto del primer mensaje, sin prefijos de respuesta o reenvío.
+    pub subject: String,
+    /// Extracto del mensaje más reciente.
+    pub snippet: String,
+    pub first_date: Option<i64>,
+    pub last_date: Option<i64>,
+    pub message_count: u32,
+    pub unread_count: u32,
+    pub flagged_count: u32,
+    pub attachment_count: u32,
+}
+
+const THREAD_COLUMNS: &str = "t.id, t.subject, t.snippet, t.first_date, t.last_date, \
+     t.message_count, t.unread_count, t.flagged_count, t.attachment_count";
+
+fn thread_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadSummary> {
+    Ok(ThreadSummary {
+        id: row.get(0)?,
+        subject: row.get(1)?,
+        snippet: row.get(2)?,
+        first_date: row.get(3)?,
+        last_date: row.get(4)?,
+        message_count: row.get(5)?,
+        unread_count: row.get(6)?,
+        flagged_count: row.get(7)?,
+        attachment_count: row.get(8)?,
+    })
+}
+
+/// Quita los prefijos de respuesta y reenvío: «Re: RV: Fwd: asunto» → «asunto».
+pub fn base_subject(subject: &str) -> &str {
+    const PREFIXES: [&str; 7] = ["re", "rv", "fw", "fwd", "aw", "tr", "res"];
+    let mut rest = subject.trim();
+    loop {
+        let Some((prefix, tail)) = rest.split_once(':') else {
+            return rest;
+        };
+        // Admite contadores como «Re[2]:».
+        let word = prefix.split('[').next().unwrap_or_default().trim();
+        if !PREFIXES
+            .iter()
+            .any(|known| word.eq_ignore_ascii_case(known))
+        {
+            return rest;
+        }
+        rest = tail.trim_start();
+    }
+}
+
+/// Coloca un mensaje en su hilo y devuelve el identificador del hilo.
+///
+/// Dos mensajes van al mismo hilo si uno cita al otro en `References` o
+/// `In-Reply-To`, si ambos citan a un mismo mensaje (aunque ese mensaje no haya
+/// llegado todavía), o si son copias del mismo mensaje en carpetas distintas. No
+/// se agrupa por asunto. Si el mensaje une hilos que estaban separados (por
+/// ejemplo, llega el mensaje original después de sus respuestas), se fusionan.
+fn assign_thread(
+    conn: &Connection,
+    account_id: &str,
+    message_pk: i64,
+    parsed: &ParsedMessage,
+) -> Result<i64> {
+    let mut related: Vec<i64> = {
+        let mut statement = conn.prepare_cached(
+            // CROSS JOIN fija el orden de las tablas: sin él, SQLite empieza por
+            // recorrer todos los mensajes de la cuenta en cada inserción.
+            "SELECT thread_id FROM message WHERE id = ?2 AND thread_id IS NOT NULL
+             UNION
+             SELECT thread_id FROM message
+              WHERE stable_id = ?3 AND account_id = ?1 AND thread_id IS NOT NULL
+             UNION
+             SELECT m.thread_id FROM message_reference r
+              CROSS JOIN message m
+              WHERE r.message_pk = ?2 AND m.account_id = ?1 AND m.message_id = r.referenced
+                AND m.thread_id IS NOT NULL
+             UNION
+             SELECT m.thread_id FROM message_reference r
+              CROSS JOIN message m
+              WHERE r.referenced = ?4 AND m.id = r.message_pk AND m.account_id = ?1
+                AND m.thread_id IS NOT NULL
+             UNION
+             SELECT m.thread_id FROM message_reference mine
+              CROSS JOIN message_reference theirs
+              CROSS JOIN message m
+              WHERE mine.message_pk = ?2 AND theirs.referenced = mine.referenced
+                AND m.id = theirs.message_pk AND m.account_id = ?1
+                AND m.thread_id IS NOT NULL",
+        )?;
+        let rows = statement.query_map(
+            params![account_id, message_pk, parsed.stable_id, parsed.message_id],
+            |row| row.get(0),
+        )?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    related.sort_unstable();
+
+    let thread_id = match related.first() {
+        Some(&oldest) => oldest,
+        None => conn.query_row(
+            "INSERT INTO thread (account_id) VALUES (?1) RETURNING id",
+            [account_id],
+            |row| row.get(0),
+        )?,
+    };
+    conn.prepare_cached("UPDATE message SET thread_id = ?1 WHERE id = ?2")?
+        .execute(params![thread_id, message_pk])?;
+    for &other in related.iter().skip(1) {
+        conn.execute(
+            "UPDATE message SET thread_id = ?1 WHERE thread_id = ?2",
+            [thread_id, other],
+        )?;
+        conn.execute("DELETE FROM thread WHERE id = ?1", [other])?;
+    }
+    refresh_thread(conn, thread_id)?;
+    Ok(thread_id)
+}
+
+/// Recalcula los datos resumidos de un hilo, o lo borra si se ha quedado vacío.
+///
+/// Las copias de un mismo mensaje en varias carpetas cuentan una sola vez.
+fn refresh_thread(conn: &Connection, thread_id: i64) -> Result<()> {
+    let first_subject: Option<String> = conn
+        .prepare_cached(
+            "SELECT subject FROM message WHERE thread_id = ?1
+             ORDER BY coalesce(date, internal_date), id LIMIT 1",
+        )?
+        .query_row([thread_id], |row| row.get(0))
+        .optional()?;
+    let Some(first_subject) = first_subject else {
+        conn.execute("DELETE FROM thread WHERE id = ?1", [thread_id])?;
+        return Ok(());
+    };
+    conn.prepare_cached(
+        "UPDATE thread SET
+             subject = ?2,
+             snippet = coalesce((SELECT snippet FROM message WHERE thread_id = ?1
+                                 ORDER BY coalesce(date, internal_date) DESC, id DESC LIMIT 1), ''),
+             (first_date, last_date, message_count, unread_count, flagged_count, attachment_count) = (
+                 SELECT min(coalesce(date, internal_date)),
+                        max(coalesce(date, internal_date)),
+                        count(DISTINCT stable_id),
+                        count(DISTINCT CASE WHEN seen = 0 THEN stable_id END),
+                        count(DISTINCT CASE WHEN flagged = 1 THEN stable_id END),
+                        count(DISTINCT CASE WHEN has_attachments = 1 THEN stable_id END)
+                 FROM message WHERE thread_id = ?1)
+         WHERE id = ?1",
+    )?
+    .execute(params![thread_id, base_subject(&first_subject)])?;
+    Ok(())
+}
+
+/// Hilos con algún mensaje en una carpeta: hay que recalcularlos si se vacía.
+fn threads_in_folder(conn: &Connection, folder_id: i64) -> Result<Vec<i64>> {
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT thread_id FROM message WHERE folder_id = ?1 AND thread_id IS NOT NULL",
+    )?;
+    let rows = statement.query_map([folder_id], |row| row.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Almacén local. Una instancia equivale a una conexión de escritura.
 pub struct Store {
     conn: Connection,
@@ -382,7 +546,11 @@ impl Store {
             "DELETE FROM message_fts WHERE rowid IN (SELECT id FROM message WHERE folder_id = ?1)",
             [folder_id],
         )?;
+        let threads = threads_in_folder(&tx, folder_id)?;
         tx.execute("DELETE FROM folder WHERE id = ?1", [folder_id])?;
+        for thread_id in threads {
+            refresh_thread(&tx, thread_id)?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -411,7 +579,11 @@ impl Store {
                 "DELETE FROM message_fts WHERE rowid IN (SELECT id FROM message WHERE folder_id = ?1)",
                 [folder_id],
             )?;
+            let threads = threads_in_folder(&tx, folder_id)?;
             tx.execute("DELETE FROM message WHERE folder_id = ?1", [folder_id])?;
+            for thread_id in threads {
+                refresh_thread(&tx, thread_id)?;
+            }
         }
         tx.execute(
             "UPDATE folder SET uid_validity = ?2, uid_next = ?3, highest_modseq = ?4 WHERE id = ?1",
@@ -556,6 +728,7 @@ impl Store {
                 indexed_body.unwrap_or_default(),
             ],
         )?;
+        assign_thread(&tx, account_id, id, parsed)?;
         tx.commit()?;
         Ok(id)
     }
@@ -568,10 +741,12 @@ impl Store {
         flags: MessageFlags,
         modseq: Option<u64>,
     ) -> Result<bool> {
-        let changed = self.conn.execute(
+        let thread_id: Option<Option<i64>> = self
+            .conn
+            .query_row(
             "UPDATE message SET seen = ?3, flagged = ?4, answered = ?5, draft = ?6, deleted = ?7,
                                 modseq = coalesce(?8, modseq)
-             WHERE folder_id = ?1 AND uid = ?2",
+             WHERE folder_id = ?1 AND uid = ?2 RETURNING thread_id",
             params![
                 folder_id,
                 uid,
@@ -582,26 +757,39 @@ impl Store {
                 flags.deleted,
                 modseq.map(|value| value as i64),
             ],
-        )?;
-        Ok(changed > 0)
+            |row| row.get(0),
+        )
+        .optional()?;
+        if let Some(Some(thread_id)) = thread_id {
+            refresh_thread(&self.conn, thread_id)?;
+        }
+        Ok(thread_id.is_some())
     }
 
     /// Borra los mensajes de una carpeta con esos UID (expurgados en el servidor).
     pub fn delete_messages(&mut self, folder_id: i64, uids: &[u32]) -> Result<usize> {
         let tx = self.conn.transaction()?;
         let mut deleted = 0;
+        let mut threads: Vec<i64> = Vec::new();
         for uid in uids {
-            let id: Option<i64> = tx
+            let row: Option<(i64, Option<i64>)> = tx
                 .query_row(
-                    "DELETE FROM message WHERE folder_id = ?1 AND uid = ?2 RETURNING id",
+                    "DELETE FROM message WHERE folder_id = ?1 AND uid = ?2
+                     RETURNING id, thread_id",
                     params![folder_id, uid],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?;
-            if let Some(id) = id {
+            if let Some((id, thread_id)) = row {
                 tx.execute("DELETE FROM message_fts WHERE rowid = ?1", [id])?;
+                threads.extend(thread_id);
                 deleted += 1;
             }
+        }
+        threads.sort_unstable();
+        threads.dedup();
+        for thread_id in threads {
+            refresh_thread(&tx, thread_id)?;
         }
         tx.commit()?;
         Ok(deleted)
@@ -632,6 +820,40 @@ impl Store {
              ORDER BY coalesce(m.date, m.internal_date) DESC, m.uid DESC LIMIT ?2 OFFSET ?3"
         ))?;
         let rows = statement.query_map(params![folder_id, limit, offset], summary_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Hilos de una cuenta, del más reciente al más antiguo. Con `folder_id`,
+    /// solo los que tienen algún mensaje en esa carpeta.
+    pub fn threads(
+        &self,
+        account_id: &str,
+        folder_id: Option<i64>,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<ThreadSummary>> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT {THREAD_COLUMNS} FROM thread t
+             WHERE t.account_id = ?1
+               AND (?2 IS NULL OR EXISTS (
+                       SELECT 1 FROM message m WHERE m.thread_id = t.id AND m.folder_id = ?2))
+             ORDER BY t.last_date DESC, t.id DESC LIMIT ?3 OFFSET ?4"
+        ))?;
+        let rows = statement.query_map(
+            params![account_id, folder_id, limit, offset],
+            thread_from_row,
+        )?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Mensajes de un hilo, del más antiguo al más reciente. Incluye todas las
+    /// copias si un mensaje está en varias carpetas.
+    pub fn thread_messages(&self, thread_id: i64) -> Result<Vec<MessageSummary>> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT {SUMMARY_COLUMNS} FROM message m WHERE m.thread_id = ?1
+             ORDER BY coalesce(m.date, m.internal_date), m.id"
+        ))?;
+        let rows = statement.query_map([thread_id], summary_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -922,5 +1144,213 @@ mod tests {
             )
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    fn raw_message(id: &str, subject: &str, date: &str, references: &[&str]) -> ParsedMessage {
+        let mut raw = format!(
+            "Message-ID: <{id}>\r\nSubject: {subject}\r\nDate: {date}\r\nFrom: a@x.test\r\n"
+        );
+        if let Some(last) = references.last() {
+            let all: Vec<String> = references.iter().map(|r| format!("<{r}>")).collect();
+            raw += &format!("In-Reply-To: <{last}>\r\nReferences: {}\r\n", all.join(" "));
+        }
+        raw += &format!("\r\ncuerpo de {id}\r\n");
+        mime::parse(ACCOUNT, raw.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn base_subject_strips_reply_and_forward_prefixes() {
+        assert_eq!(base_subject("Re: RV:  Fwd: Hola: qué tal"), "Hola: qué tal");
+        assert_eq!(base_subject("RE[2]: AW: Informe"), "Informe");
+        assert_eq!(
+            base_subject("Reunión: orden del día"),
+            "Reunión: orden del día"
+        );
+        assert_eq!(base_subject("  "), "");
+    }
+
+    #[test]
+    fn replies_join_the_thread_of_the_message_they_cite() {
+        let (mut store, inbox) = store_with_inbox();
+        for (uid, name) in [
+            (1, "04-hilo-1.eml"),
+            (2, "05-hilo-2.eml"),
+            (3, "06-hilo-3.eml"),
+        ] {
+            store
+                .upsert_message(ACCOUNT, inbox, &remote(uid), &fixture(name), true)
+                .unwrap();
+        }
+        store
+            .upsert_message(
+                ACCOUNT,
+                inbox,
+                &remote(4),
+                &fixture("01-texto-plano.eml"),
+                true,
+            )
+            .unwrap();
+
+        let threads = store.threads(ACCOUNT, Some(inbox), 10, 0).unwrap();
+        assert_eq!(threads.len(), 2);
+        let launch = &threads[0]; // el más reciente
+        assert_eq!(launch.subject, "Fecha de lanzamiento");
+        assert_eq!((launch.message_count, launch.unread_count), (3, 3));
+        assert_eq!(launch.snippet, "Yo prefiero el 22, el 20 estoy fuera.");
+        assert!(launch.first_date < launch.last_date);
+        let uids: Vec<u32> = store
+            .thread_messages(launch.id)
+            .unwrap()
+            .iter()
+            .map(|m| m.uid)
+            .collect();
+        assert_eq!(uids, [1, 2, 3]);
+    }
+
+    #[test]
+    fn same_subject_without_references_stays_separate() {
+        let (mut store, inbox) = store_with_inbox();
+        let date = "Mon, 02 Nov 2026 10:00:00 +0000";
+        store
+            .upsert_message(
+                ACCOUNT,
+                inbox,
+                &remote(1),
+                &raw_message("a@x", "Factura", date, &[]),
+                true,
+            )
+            .unwrap();
+        store
+            .upsert_message(
+                ACCOUNT,
+                inbox,
+                &remote(2),
+                &raw_message("b@x", "Factura", date, &[]),
+                true,
+            )
+            .unwrap();
+        assert_eq!(store.threads(ACCOUNT, None, 10, 0).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn replies_are_grouped_even_before_their_parent_arrives() {
+        let (mut store, inbox) = store_with_inbox();
+        let date = |hour: u32| format!("Mon, 02 Nov 2026 {hour:02}:00:00 +0000");
+        let mut add = |uid: u32, id: &str, subject: &str, hour: u32, refs: &[&str]| {
+            let parsed = raw_message(id, subject, &date(hour), refs);
+            store
+                .upsert_message(ACCOUNT, inbox, &remote(uid), &parsed, true)
+                .unwrap();
+        };
+        // Un mensaje suelto con el mismo asunto, que no debe acabar en el hilo.
+        add(9, "otro@x", "Plan", 9, &[]);
+        // Dos respuestas que solo citan a la raíz, y la raíz llega al final.
+        add(1, "r1@x", "Re: Plan", 11, &["raiz@x"]);
+        add(2, "r2@x", "Re: Plan", 12, &["raiz@x"]);
+
+        // Ninguna cita a la otra, pero las une el mensaje que ambas citan.
+        let threads = store.threads(ACCOUNT, None, 10, 0).unwrap();
+        assert_eq!(threads.len(), 2);
+        assert_eq!(
+            (threads[0].subject.as_str(), threads[0].message_count),
+            ("Plan", 2)
+        );
+
+        let parsed = raw_message("raiz@x", "Plan", &date(10), &[]);
+        store
+            .upsert_message(ACCOUNT, inbox, &remote(3), &parsed, true)
+            .unwrap();
+        let threads = store.threads(ACCOUNT, None, 10, 0).unwrap();
+        assert_eq!(threads.len(), 2);
+        assert_eq!(
+            (threads[0].subject.as_str(), threads[0].message_count),
+            ("Plan", 3)
+        );
+        assert_eq!(threads[1].message_count, 1);
+    }
+
+    #[test]
+    fn copies_in_two_folders_count_once() {
+        let (mut store, inbox) = store_with_inbox();
+        let archive = store
+            .upsert_folder(ACCOUNT, "Archive", Some("/"), None, true)
+            .unwrap();
+        let parsed = fixture("01-texto-plano.eml");
+        store
+            .upsert_message(ACCOUNT, inbox, &remote(1), &parsed, true)
+            .unwrap();
+        store
+            .upsert_message(ACCOUNT, archive, &remote(9), &parsed, true)
+            .unwrap();
+
+        let threads = store.threads(ACCOUNT, None, 10, 0).unwrap();
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].message_count, 1);
+        assert_eq!(store.thread_messages(threads[0].id).unwrap().len(), 2);
+        assert_eq!(
+            store.threads(ACCOUNT, Some(archive), 10, 0).unwrap().len(),
+            1
+        );
+
+        // Al borrar la carpeta, el hilo sigue vivo por la copia del INBOX.
+        store.delete_folder(archive).unwrap();
+        assert_eq!(
+            store.threads(ACCOUNT, None, 10, 0).unwrap()[0].message_count,
+            1
+        );
+        assert!(
+            store
+                .threads(ACCOUNT, Some(archive), 10, 0)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn thread_counters_follow_flags_and_deletions() {
+        let (mut store, inbox) = store_with_inbox();
+        for (uid, name) in [
+            (1, "04-hilo-1.eml"),
+            (2, "05-hilo-2.eml"),
+            (3, "06-hilo-3.eml"),
+        ] {
+            store
+                .upsert_message(ACCOUNT, inbox, &remote(uid), &fixture(name), true)
+                .unwrap();
+        }
+        let seen_and_flagged = MessageFlags {
+            seen: true,
+            flagged: true,
+            ..MessageFlags::default()
+        };
+        store.set_flags(inbox, 1, seen_and_flagged, None).unwrap();
+        let thread = store.threads(ACCOUNT, None, 10, 0).unwrap().remove(0);
+        assert_eq!((thread.unread_count, thread.flagged_count), (2, 1));
+
+        // Al borrar el último mensaje, el extracto pasa a ser el del anterior.
+        store.delete_messages(inbox, &[3]).unwrap();
+        let thread = store.threads(ACCOUNT, None, 10, 0).unwrap().remove(0);
+        assert_eq!(thread.message_count, 2);
+        assert_eq!(thread.snippet, "Por mi bien.");
+
+        store.delete_messages(inbox, &[1, 2]).unwrap();
+        assert!(store.threads(ACCOUNT, None, 10, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn uid_validity_reset_removes_emptied_threads() {
+        let (mut store, inbox) = store_with_inbox();
+        store.set_folder_sync_state(inbox, 1, None, None).unwrap();
+        store
+            .upsert_message(
+                ACCOUNT,
+                inbox,
+                &remote(1),
+                &fixture("01-texto-plano.eml"),
+                true,
+            )
+            .unwrap();
+        store.set_folder_sync_state(inbox, 2, None, None).unwrap();
+        assert!(store.threads(ACCOUNT, None, 10, 0).unwrap().is_empty());
     }
 }

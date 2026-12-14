@@ -10,19 +10,23 @@ use std::process::ExitCode;
 
 use cuelebre_core::Store;
 use cuelebre_sync::imap::{Auth, ImapConfig, Security};
+use cuelebre_sync::sync::{AccountReport, WatchEvent};
 
 const USAGE: &str = "\
 Uso:
   cuelebre sync <base.db> <usuario> <servidor> <puerto> [tls|starttls|none] [--accept-invalid-certs]
+  cuelebre watch <base.db> <usuario> <servidor> <puerto> [tls|starttls|none] [--accept-invalid-certs]
   cuelebre search <base.db> <usuario> <consulta...>
+  cuelebre threads <base.db> <usuario> [cuántos]
   cuelebre --version
 
-La contraseña de `sync` se lee de la variable de entorno CUELEBRE_PASSWORD.
+La contraseña de `sync` y `watch` se lee de la variable de entorno CUELEBRE_PASSWORD.
 ";
 
 type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
 
-async fn sync(args: &[String]) -> AnyResult<()> {
+/// Interpreta los argumentos comunes de `sync` y `watch`.
+fn connection(args: &[String]) -> AnyResult<(&str, &str, ImapConfig)> {
     let [db, user, host, port, rest @ ..] = args else {
         return Err(USAGE.into());
     };
@@ -51,23 +55,65 @@ async fn sync(args: &[String]) -> AnyResult<()> {
         },
         accept_invalid_certs,
     };
+    Ok((db, user, config))
+}
 
-    let mut store = Store::open(db)?;
-    store.upsert_account(user, user, "")?;
-    let started = std::time::Instant::now();
-    let report = cuelebre_sync::sync::sync_account(&config, &mut store, user).await?;
+fn print_report(report: &AccountReport, quiet_when_unchanged: bool) {
     for folder in &report.folders {
         if folder.unchanged {
-            println!("{}: sin cambios", folder.path);
-        } else {
+            if !quiet_when_unchanged {
+                println!("{}: sin cambios", folder.path);
+            }
+        } else if !quiet_when_unchanged || folder.added + folder.flags_updated + folder.removed > 0
+        {
             println!(
                 "{}: {} nuevos, {} con marcas cambiadas, {} borrados",
                 folder.path, folder.added, folder.flags_updated, folder.removed
             );
         }
     }
+}
+
+async fn sync(args: &[String]) -> AnyResult<()> {
+    let (db, user, config) = connection(args)?;
+    let mut store = Store::open(db)?;
+    store.upsert_account(user, user, "")?;
+    let started = std::time::Instant::now();
+    let report = cuelebre_sync::sync::sync_account(&config, &mut store, user).await?;
+    print_report(&report, false);
     println!("Sincronizado en {:.1} s.", started.elapsed().as_secs_f32());
     Ok(())
+}
+
+async fn watch(args: &[String]) -> AnyResult<()> {
+    let (db, user, config) = connection(args)?;
+    let mut store = Store::open(db)?;
+    store.upsert_account(user, user, "")?;
+    println!("Vigilando {user}. Ctrl+C para salir.");
+    let mut first = true;
+    let result = cuelebre_sync::sync::watch_account(
+        &config,
+        &mut store,
+        user,
+        cuelebre_sync::sync::DEFAULT_POLL_INTERVAL,
+        |event| match event {
+            WatchEvent::Synced(report) => {
+                print_report(&report, !first);
+                first = false;
+            }
+            WatchEvent::Disconnected { error, retry_in } => {
+                eprintln!(
+                    "conexión perdida ({error}); reintento en {} s",
+                    retry_in.as_secs()
+                );
+            }
+        },
+    )
+    .await;
+    match result {
+        Err(error) => Err(error.into()),
+        Ok(never) => match never {},
+    }
 }
 
 fn search(args: &[String]) -> AnyResult<()> {
@@ -88,12 +134,41 @@ fn search(args: &[String]) -> AnyResult<()> {
     Ok(())
 }
 
+fn threads(args: &[String]) -> AnyResult<()> {
+    let [db, user, rest @ ..] = args else {
+        return Err(USAGE.into());
+    };
+    let limit = match rest.first() {
+        Some(count) => count
+            .parse()
+            .map_err(|_| format!("número no válido: {count}"))?,
+        None => 20,
+    };
+    let store = Store::open(db)?;
+    for thread in store.threads(user, None, limit, 0)? {
+        println!(
+            "[{}{}] {} | {}",
+            thread.message_count,
+            if thread.unread_count > 0 {
+                format!(", {} sin leer", thread.unread_count)
+            } else {
+                String::new()
+            },
+            thread.subject,
+            thread.snippet.chars().take(70).collect::<String>()
+        );
+    }
+    Ok(())
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("sync") => sync(&args[1..]).await,
+        Some("watch") => watch(&args[1..]).await,
         Some("search") => search(&args[1..]),
+        Some("threads") => threads(&args[1..]),
         Some("--version") => {
             println!("cuelebre {}", cuelebre_core::VERSION);
             Ok(())

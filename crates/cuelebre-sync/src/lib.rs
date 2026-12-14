@@ -3,6 +3,7 @@
 //! Motor de sincronización de Cuelebre.
 
 pub mod imap;
+pub mod smtp;
 pub mod sync;
 
 pub use cuelebre_core::VERSION;

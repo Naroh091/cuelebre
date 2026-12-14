@@ -8,6 +8,7 @@
 //! ventanas, `CHANGEDSINCE` y QRESYNC llegan con COE-8.
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use async_imap::types::Flag;
 use cuelebre_core::store::{Folder, RemoteState, StoreError};
@@ -15,6 +16,13 @@ use cuelebre_core::{MessageFlags, Store, mime};
 use futures::TryStreamExt;
 
 use crate::imap::{ImapConfig, ImapError, ImapSession};
+
+/// Tiempo máximo en IDLE antes de repasar todas las carpetas. IDLE solo vigila
+/// una carpeta, así que el resto se entera de sus cambios en este repaso.
+pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
+
+const RETRY_MIN: Duration = Duration::from_secs(1);
+const RETRY_MAX: Duration = Duration::from_secs(60);
 
 /// Mensajes que se piden al servidor en cada orden FETCH de cuerpos.
 const BODY_BATCH: usize = 50;
@@ -302,6 +310,87 @@ pub async fn sync_account(
     let report = sync_session(&mut session, store, account_id).await?;
     session.logout().await?;
     Ok(report)
+}
+
+/// Lo que va ocurriendo mientras se vigila una cuenta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchEvent {
+    /// Terminó una pasada de sincronización.
+    Synced(AccountReport),
+    /// Se perdió la conexión; se reintentará tras la espera indicada.
+    Disconnected { error: String, retry_in: Duration },
+}
+
+/// Carpeta que se vigila con IDLE: «Todos» si existe (Gmail), si no el INBOX.
+fn watched_folder(store: &Store, account_id: &str) -> Result<String> {
+    let folders = store.folders(account_id)?;
+    let by_role = |role| folders.iter().find(|folder| folder.role == Some(role));
+    Ok(by_role(cuelebre_core::FolderRole::All)
+        .or_else(|| by_role(cuelebre_core::FolderRole::Inbox))
+        .map_or_else(|| "INBOX".to_owned(), |folder| folder.path.clone()))
+}
+
+/// Mantiene una cuenta al día de forma indefinida.
+///
+/// Sincroniza, espera con IDLE a que llegue algo y vuelve a sincronizar. Si la
+/// conexión se cae, reintenta con esperas crecientes. Solo termina con un
+/// error que reintentar no arregla: credenciales rechazadas o un fallo del
+/// almacén. Para detenerla basta con cancelar el futuro.
+pub async fn watch_account(
+    config: &ImapConfig,
+    store: &mut Store,
+    account_id: &str,
+    poll_interval: Duration,
+    mut on_event: impl FnMut(WatchEvent),
+) -> Result<std::convert::Infallible> {
+    let mut retry_in = RETRY_MIN;
+    loop {
+        let error = match watch_connection(
+            config,
+            store,
+            account_id,
+            poll_interval,
+            &mut on_event,
+            &mut retry_in,
+        )
+        .await
+        {
+            Err(SyncError::Imap(ImapError::Auth(reason))) => {
+                return Err(ImapError::Auth(reason).into());
+            }
+            Err(SyncError::Imap(error)) => error.to_string(),
+            Err(other) => return Err(other),
+            Ok(never) => match never {},
+        };
+        on_event(WatchEvent::Disconnected { error, retry_in });
+        tokio::time::sleep(retry_in).await;
+        retry_in = (retry_in * 2).min(RETRY_MAX);
+    }
+}
+
+/// Vigila la cuenta sobre una única conexión, hasta que esta falle.
+async fn watch_connection(
+    config: &ImapConfig,
+    store: &mut Store,
+    account_id: &str,
+    poll_interval: Duration,
+    on_event: &mut impl FnMut(WatchEvent),
+    retry_in: &mut Duration,
+) -> Result<std::convert::Infallible> {
+    let mut session = ImapSession::connect(config).await?;
+    loop {
+        let report = sync_session(&mut session, store, account_id).await?;
+        // Una pasada completa demuestra que la conexión funciona.
+        *retry_in = RETRY_MIN;
+        on_event(WatchEvent::Synced(report));
+        let folder = watched_folder(store, account_id)?;
+        session = if session.has_capability("IDLE") {
+            session.idle(&folder, poll_interval).await?.0
+        } else {
+            tokio::time::sleep(poll_interval).await;
+            session
+        };
+    }
 }
 
 #[cfg(test)]

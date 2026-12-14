@@ -7,7 +7,7 @@
 
 use cuelebre_core::{FolderRole, Store};
 use cuelebre_sync::imap::{Auth, ImapConfig, ImapError, ImapSession, Security};
-use cuelebre_sync::sync::{sync_account, sync_session};
+use cuelebre_sync::sync::{WatchEvent, sync_account, sync_session, watch_account};
 use cuelebre_testkit::{Imap, PASSWORD};
 
 fn unique_user(test: &str) -> String {
@@ -212,4 +212,172 @@ async fn later_sync_applies_new_changed_and_deleted_messages() {
         .find(|message| message.subject == "recien llegado")
         .unwrap();
     assert!(new.flags.seen && new.has_body);
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn watching_picks_up_new_mail_without_polling() {
+    use std::time::Duration;
+
+    let user = unique_user("vigilar");
+    let seeded = seed(&user);
+    let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let watcher = tokio::spawn({
+        let user = user.clone();
+        async move {
+            let mut store = store_for(&user);
+            // El repaso periódico queda muy lejos: solo IDLE puede despertar la cuenta.
+            let poll = Duration::from_secs(600);
+            let config = config(&user, Security::Tls);
+            watch_account(&config, &mut store, &user, poll, |event| {
+                let _ = events_tx.send(event);
+            })
+            .await
+        }
+    });
+    let mut next_sync = async || {
+        let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await;
+        match event.expect("la cuenta no reaccionó a tiempo").unwrap() {
+            WatchEvent::Synced(report) => report,
+            WatchEvent::Disconnected { error, .. } => panic!("conexión perdida: {error}"),
+        }
+    };
+
+    assert_eq!(next_sync().await.added(), seeded);
+
+    // Se deja tiempo a que la cuenta entre en IDLE antes de entregar el mensaje.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let started = std::time::Instant::now();
+    Imap::login(&user)
+        .unwrap()
+        .append(
+            "INBOX",
+            "",
+            None,
+            b"Subject: aviso\r\nMessage-ID: <aviso@x>\r\n\r\nhola\r\n",
+        )
+        .unwrap();
+    assert_eq!(next_sync().await.added(), 1);
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "tardó {:?}",
+        started.elapsed()
+    );
+
+    watcher.abort();
+}
+
+fn smtp_config(user: &str, security: Security) -> cuelebre_sync::smtp::SmtpConfig {
+    cuelebre_sync::smtp::SmtpConfig {
+        host: "127.0.0.1".into(),
+        port: if security == Security::Tls {
+            31465
+        } else {
+            31587
+        },
+        security,
+        auth: Auth::Password {
+            user: user.into(),
+            password: PASSWORD.into(),
+        },
+        accept_invalid_certs: true,
+    }
+}
+
+fn address(email: &str) -> cuelebre_core::Address {
+    cuelebre_core::Address {
+        name: None,
+        email: email.into(),
+    }
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn mail_is_sent_with_every_security_mode() {
+    use cuelebre_sync::smtp::{OutgoingMessage, SmtpError, send};
+
+    let user = unique_user("envio");
+    for security in [Security::None, Security::StartTls, Security::Tls] {
+        let subject = format!("envio-{security:?}-{}", user.replace('@', "-"));
+        let message = OutgoingMessage {
+            from: Some(address(&user)),
+            to: vec![address("externo@example.test")],
+            bcc: vec![address("oculto@example.test")],
+            subject: subject.clone(),
+            text: "Cuerpo con eñe.\n.línea con punto".into(),
+            ..OutgoingMessage::default()
+        };
+        let sent = send(&smtp_config(&user, security), &message).await.unwrap();
+        assert!(String::from_utf8_lossy(&sent.raw).contains("oculto@example.test"));
+
+        let found = cuelebre_testkit::mailpit_search(&format!("subject:{subject}")).unwrap();
+        assert!(
+            found.contains("\"messages_count\":1"),
+            "{security:?}: {found}"
+        );
+        // El destinatario oculto recibe el mensaje sin figurar en las cabeceras.
+        assert!(
+            found.contains("oculto@example.test"),
+            "{security:?}: {found}"
+        );
+        assert!(found.contains(".línea con punto"), "{security:?}: {found}");
+    }
+
+    let mut strict = smtp_config(&user, Security::Tls);
+    strict.accept_invalid_certs = false;
+    let message = OutgoingMessage {
+        from: Some(address(&user)),
+        to: vec![address("externo@example.test")],
+        ..OutgoingMessage::default()
+    };
+    assert!(matches!(
+        send(&strict, &message).await,
+        Err(SmtpError::Transport(_))
+    ));
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn a_sent_reply_lands_in_sent_and_joins_its_thread() {
+    use cuelebre_sync::smtp::{OutgoingMessage, send};
+
+    let user = unique_user("respuesta");
+    seed(&user);
+    let mut store = store_for(&user);
+    let mut session = ImapSession::connect(&config(&user, Security::Tls))
+        .await
+        .unwrap();
+    sync_session(&mut session, &mut store, &user).await.unwrap();
+
+    // Se responde al último mensaje del hilo «Fecha de lanzamiento».
+    let reply = OutgoingMessage {
+        from: Some(address(&user)),
+        to: vec![address("carlos@cuelebre.test")],
+        subject: "Re: Fecha de lanzamiento".into(),
+        text: "De acuerdo, el 22.".into(),
+        in_reply_to: Some("hilo-c@cuelebre.test".into()),
+        references: vec![
+            "hilo-a@cuelebre.test".into(),
+            "hilo-b@cuelebre.test".into(),
+            "hilo-c@cuelebre.test".into(),
+        ],
+        ..OutgoingMessage::default()
+    };
+    let sent = send(&smtp_config(&user, Security::StartTls), &reply)
+        .await
+        .unwrap();
+    session.append("Sent", &sent.raw, true).await.unwrap();
+    let report = sync_session(&mut session, &mut store, &user).await.unwrap();
+    session.logout().await.unwrap();
+    assert_eq!(report.added(), 1);
+
+    let sent_folder = store.folder_by_path(&user, "Sent").unwrap().unwrap();
+    let threads = store.threads(&user, Some(sent_folder.id), 10, 0).unwrap();
+    assert_eq!(threads.len(), 1);
+    assert_eq!(threads[0].subject, "Fecha de lanzamiento");
+    assert_eq!(threads[0].message_count, 4);
+    assert_eq!(threads[0].snippet, "De acuerdo, el 22.");
+    let last = store.thread_messages(threads[0].id).unwrap().pop().unwrap();
+    assert!(last.flags.seen);
+    assert_eq!(last.folder_id, sent_folder.id);
 }
