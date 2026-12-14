@@ -21,6 +21,8 @@ Cliente de correo de escritorio, rápido y local, con IA opcional y control por 
 | `crates/cuelebre-sync` | Motor de sincronización (IMAP, SMTP) |
 | `crates/cuelebre-cli` | CLI `cuelebre` |
 | `crates/cuelebre-mcp` | Servidor MCP |
+| `crates/cuelebre-testkit` | Utilidades para pruebas contra el servidor de correo local |
+| `xtask` | Tareas de desarrollo (`cargo xtask mail ...`) |
 
 La aplicación de escritorio (Tauri 2) se añadirá más adelante. Las decisiones de arquitectura se documentan en `docs/adr/`.
 
@@ -33,6 +35,15 @@ cargo build --workspace
 cargo test --workspace
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Para probar el núcleo contra el servidor de correo local (necesita Docker, ver [dev/mail/README.md](dev/mail/README.md)):
+
+```sh
+cargo xtask mail reset
+export CUELEBRE_PASSWORD=cuelebre
+cargo run -p cuelebre-cli -- sync prueba.db ana@cuelebre.test 127.0.0.1 31993 tls --accept-invalid-certs
+cargo run -p cuelebre-cli -- search prueba.db ana@cuelebre.test presentación
 ```
 
 Consulta [CONTRIBUTING.md](CONTRIBUTING.md) antes de enviar cambios.

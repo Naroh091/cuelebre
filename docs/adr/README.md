@@ -6,3 +6,10 @@ Cada decisión relevante se documenta aquí como un fichero `NNNN-titulo.md` con
 - **Contexto**: qué problema hay y qué restricciones.
 - **Decisión**: qué se ha elegido.
 - **Consecuencias**: qué implica, incluido lo que se descarta.
+
+## Índice
+
+| N.º | Decisión | Estado |
+| --- | --- | --- |
+| [0001](0001-bibliotecas-de-correo.md) | Bibliotecas de IMAP, SMTP y MIME | Propuesta |
+| [0002](0002-arquitectura-de-procesos.md) | Arquitectura de procesos y API del núcleo | Propuesta |

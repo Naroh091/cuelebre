@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Núcleo de Cuelebre: modelo de dominio, base de datos local y la API que
-//! usan la interfaz, la CLI y el servidor MCP.
+//! Núcleo de Cuelebre: modelo de datos, lectura de mensajes y almacenamiento.
 
-/// Versión del núcleo, tomada del manifiesto del crate.
+pub mod mime;
+pub mod model;
+pub mod store;
+
+pub use model::{Address, FolderRole, MessageFlags};
+pub use store::{Store, StoreError};
+
+/// Versión del núcleo.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn version_is_set() {
-        assert!(!VERSION.is_empty());
+        assert!(!super::VERSION.is_empty());
     }
 }

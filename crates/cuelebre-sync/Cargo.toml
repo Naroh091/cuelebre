@@ -8,10 +8,18 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-imap = { version = "0.12.0", default-features = false, features = ["runtime-tokio"] }
 cuelebre-core.workspace = true
+futures = "0.3.34"
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
+rustls-platform-verifier = "0.7.1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["net", "time", "rt", "io-util", "macros"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
 
 [dev-dependencies]
 cuelebre-testkit.workspace = true
+tokio = { version = "1.54.2", features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true

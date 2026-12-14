@@ -19,6 +19,7 @@ publish = false
 [workspace.dependencies]
 cuelebre-core = { path = "crates/cuelebre-core" }
 cuelebre-testkit = { path = "crates/cuelebre-testkit" }
+cuelebre-sync = { path = "crates/cuelebre-sync" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
