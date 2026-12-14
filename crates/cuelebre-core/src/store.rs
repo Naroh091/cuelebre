@@ -170,6 +170,30 @@ pub enum StoreError {
 
 type Result<T> = std::result::Result<T, StoreError>;
 
+/// Una cuenta tal como se guarda.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub id: String,
+    pub email: String,
+    pub display_name: String,
+    /// Tipo de cuenta: `imap`, `gmail`…
+    pub provider: String,
+    /// Ajustes de conexión en JSON, sin secretos.
+    pub settings: String,
+}
+
+const ACCOUNT_COLUMNS: &str = "id, email, display_name, provider, settings";
+
+fn account_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
+    Ok(Account {
+        id: row.get(0)?,
+        email: row.get(1)?,
+        display_name: row.get(2)?,
+        provider: row.get(3)?,
+        settings: row.get(4)?,
+    })
+}
+
 /// Una carpeta tal como se guarda.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folder {
@@ -557,6 +581,38 @@ impl Store {
             params![id, email, display_name],
         )?;
         Ok(())
+    }
+
+    /// Guarda el proveedor y los ajustes de conexión de una cuenta (JSON).
+    ///
+    /// Los ajustes no contienen secretos: contraseñas y testigos van al
+    /// llavero del sistema.
+    pub fn set_account_settings(&self, id: &str, provider: &str, settings: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE account SET provider = ?2, settings = ?3 WHERE id = ?1",
+            params![id, provider, settings],
+        )? > 0)
+    }
+
+    /// Una cuenta por su identificador.
+    pub fn account(&self, id: &str) -> Result<Option<Account>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {ACCOUNT_COLUMNS} FROM account WHERE id = ?1"),
+                [id],
+                account_from_row,
+            )
+            .optional()?)
+    }
+
+    /// Todas las cuentas, por orden de creación.
+    pub fn accounts(&self) -> Result<Vec<Account>> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT {ACCOUNT_COLUMNS} FROM account ORDER BY created_at, id"
+        ))?;
+        let rows = statement.query_map([], account_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Borra la cuenta y todo lo que cuelga de ella.
@@ -1428,5 +1484,31 @@ mod tests {
             .unwrap();
         store.set_folder_sync_state(inbox, 2, None, None).unwrap();
         assert!(store.threads(ACCOUNT, None, 10, 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn account_settings_are_saved_and_listed() {
+        let (store, _) = store_with_inbox();
+        assert!(!store.set_account_settings("otra", "gmail", "{}").unwrap());
+        assert!(
+            store
+                .set_account_settings(ACCOUNT, "gmail", r#"{"limite":500}"#)
+                .unwrap()
+        );
+        // Actualizar nombre o dirección no borra los ajustes.
+        store
+            .upsert_account(ACCOUNT, "ana@cuelebre.test", "Ana P.")
+            .unwrap();
+        let account = store.account(ACCOUNT).unwrap().unwrap();
+        assert_eq!(
+            (
+                account.provider.as_str(),
+                account.settings.as_str(),
+                account.display_name.as_str()
+            ),
+            ("gmail", r#"{"limite":500}"#, "Ana P.")
+        );
+        assert_eq!(store.accounts().unwrap(), vec![account]);
+        assert!(store.account("otra").unwrap().is_none());
     }
 }

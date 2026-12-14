@@ -17,8 +17,8 @@ Cliente de correo de escritorio, rápido y local, con IA opcional y control por 
 
 | Crate | Contenido |
 |---|---|
-| `crates/cuelebre-core` | Modelo de datos, lectura MIME y almacén SQLite con hilos y búsqueda |
-| `crates/cuelebre-sync` | Conexión IMAP, sincronización, vigilancia con IDLE y envío por SMTP |
+| `crates/cuelebre-core` | Modelo de datos, lectura MIME, almacén SQLite con hilos y búsqueda, y cola de tareas |
+| `crates/cuelebre-sync` | Conexión IMAP, sincronización, vigilancia con IDLE, envío por SMTP, inicio de sesión OAuth y cuentas |
 | `crates/cuelebre-cli` | CLI `cuelebre` |
 | `crates/cuelebre-mcp` | Servidor MCP |
 | `crates/cuelebre-testkit` | Utilidades para pruebas contra el servidor de correo local |
@@ -46,6 +46,13 @@ cargo run -p cuelebre-cli -- sync prueba.db ana@cuelebre.test 127.0.0.1 31993 tl
 cargo run -p cuelebre-cli -- search prueba.db ana@cuelebre.test presentación
 cargo run -p cuelebre-cli -- threads prueba.db ana@cuelebre.test
 cargo run -p cuelebre-cli -- watch prueba.db ana@cuelebre.test 127.0.0.1 31993 tls --accept-invalid-certs
+```
+
+Para probarlo con una cuenta real de Gmail, sigue [docs/gmail-oauth.md](docs/gmail-oauth.md):
+
+```sh
+cargo run -p cuelebre-cli -- login gmail correo.db
+cargo run -p cuelebre-cli -- sync correo.db tu.cuenta@gmail.com
 ```
 
 Consulta [CONTRIBUTING.md](CONTRIBUTING.md) antes de enviar cambios.

@@ -8,7 +8,7 @@ pub mod store;
 pub mod task;
 
 pub use model::{Address, FolderRole, MessageFlags};
-pub use store::{Store, StoreError};
+pub use store::{Account, Store, StoreError};
 pub use task::{Mark, Task, TaskKind, TaskState};
 
 /// Versión del núcleo.

@@ -7,7 +7,10 @@
 
 use cuelebre_core::{FolderRole, Mark, Store, TaskKind, TaskState};
 use cuelebre_sync::imap::{Auth, ImapConfig, ImapError, ImapSession, Security};
-use cuelebre_sync::sync::{WatchEvent, sync_account, sync_folder, sync_session, watch_account};
+use cuelebre_sync::sync::{
+    SyncOptions, WatchEvent, sync_account, sync_folder, sync_session, sync_session_with,
+    watch_account,
+};
 use cuelebre_sync::tasks::run_due_tasks;
 use cuelebre_testkit::{Imap, PASSWORD};
 
@@ -518,9 +521,15 @@ async fn syncing_respects_changes_the_server_has_not_received_yet() {
     // Se sincroniza la carpeta sin haber enviado las tareas, como ocurriría
     // si la conexión hubiera fallado justo antes.
     let inbox = store.folder_by_path(&user, "INBOX").unwrap().unwrap();
-    let report = sync_folder(&mut session, &mut store, &user, &inbox)
-        .await
-        .unwrap();
+    let report = sync_folder(
+        &mut session,
+        &mut store,
+        &user,
+        &inbox,
+        SyncOptions::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!((report.added, report.flags_updated), (0, 0));
     assert!(store.flags(inbox.id, 2).unwrap().unwrap().flagged);
     assert_eq!(store.message_count(inbox.id).unwrap(), seeded - 2);
@@ -591,4 +600,52 @@ async fn moving_and_trashing_messages() {
         Imap::login(&user).unwrap().message_count("Trash").unwrap(),
         0
     );
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn a_message_limit_keeps_only_the_newest_of_each_folder() {
+    let user = unique_user("limite");
+    let seeded = seed(&user) as u32;
+    let mut store = store_for(&user);
+    let mut session = ImapSession::connect(&config(&user, Security::Tls))
+        .await
+        .unwrap();
+    let options = SyncOptions {
+        max_messages_per_folder: Some(4),
+    };
+    let report = sync_session_with(&mut session, &mut store, &user, options)
+        .await
+        .unwrap();
+    assert_eq!(report.added(), 4);
+    let inbox = store.folder_by_path(&user, "INBOX").unwrap().unwrap();
+    let newest: Vec<u32> = (seeded - 3..=seeded).collect();
+    assert_eq!(store.uids(inbox.id).unwrap(), newest);
+
+    // Sin cambios en el servidor, la segunda pasada no compara nada.
+    let report = sync_session_with(&mut session, &mut store, &user, options)
+        .await
+        .unwrap();
+    assert!(report.folders.iter().all(|folder| folder.unchanged));
+
+    // Al llegar un mensaje, la ventana se desplaza: entra el nuevo y sale el más antiguo.
+    let raw = cuelebre_testkit::to_crlf(
+        &std::fs::read(&cuelebre_testkit::fixture_paths().unwrap()[0]).unwrap(),
+    );
+    Imap::login(&user)
+        .unwrap()
+        .append("INBOX", "", None, &raw)
+        .unwrap();
+    let report = sync_session_with(&mut session, &mut store, &user, options)
+        .await
+        .unwrap();
+    session.logout().await.unwrap();
+    let inbox_report = report
+        .folders
+        .iter()
+        .find(|folder| folder.path == "INBOX")
+        .unwrap();
+    assert_eq!((inbox_report.added, inbox_report.removed), (1, 1));
+    let newest: Vec<u32> = (seeded - 2..=seeded + 1).collect();
+    assert_eq!(store.uids(inbox.id).unwrap(), newest);
 }

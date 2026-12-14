@@ -48,6 +48,15 @@ impl From<async_imap::error::Error> for SyncError {
 
 type Result<T> = std::result::Result<T, SyncError>;
 
+/// Cuánto correo se trae.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SyncOptions {
+    /// Si se indica, de cada carpeta solo se guardan los mensajes más
+    /// recientes, hasta este número. Lo anterior a esa ventana no se descarga,
+    /// y lo que quede fuera de ella se retira del almacén local.
+    pub max_messages_per_folder: Option<u32>,
+}
+
 /// Lo que cambió en una carpeta durante una pasada.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FolderReport {
@@ -129,6 +138,7 @@ pub async fn sync_folder(
     store: &mut Store,
     account_id: &str,
     folder: &Folder,
+    options: SyncOptions,
 ) -> Result<FolderReport> {
     let mut report = FolderReport {
         path: folder.path.clone(),
@@ -147,11 +157,14 @@ pub async fn sync_folder(
     // Atajo de CONDSTORE: mismo HIGHESTMODSEQ, mismo UIDNEXT y mismo número de
     // mensajes significa que no hay nada nuevo, cambiado ni borrado.
     let local_count = store.message_count(folder.id)?;
+    let wanted = options
+        .max_messages_per_folder
+        .map_or(mailbox.exists, |limit| limit.min(mailbox.exists));
     if folder.uid_validity == Some(uid_validity)
         && mailbox.highest_modseq.is_some()
         && folder.highest_modseq == mailbox.highest_modseq
         && folder.uid_next == mailbox.uid_next
-        && local_count == u64::from(mailbox.exists)
+        && local_count >= u64::from(wanted)
     {
         report.unchanged = true;
         return Ok(report);
@@ -170,13 +183,15 @@ pub async fn sync_folder(
 
     // Estado remoto completo: UID y marcas de todos los mensajes.
     let mut remote: HashMap<u32, (MessageFlags, Option<u64>)> = HashMap::new();
-    if mailbox.exists > 0 {
+    if wanted > 0 {
         let items = if condstore {
             "(UID FLAGS MODSEQ)"
         } else {
             "(UID FLAGS)"
         };
-        let mut stream = session.session.uid_fetch("1:*", items).await?;
+        // Con límite se piden solo los últimos por número de secuencia.
+        let first = mailbox.exists - wanted + 1;
+        let mut stream = session.session.fetch(format!("{first}:*"), items).await?;
         while let Some(fetch) = stream.try_next().await? {
             if let Some(uid) = fetch.uid {
                 remote.insert(uid, (flags_of(fetch.flags()), fetch.modseq));
@@ -267,6 +282,16 @@ pub async fn sync_session(
     store: &mut Store,
     account_id: &str,
 ) -> Result<AccountReport> {
+    sync_session_with(session, store, account_id, SyncOptions::default()).await
+}
+
+/// Como [`sync_session`], eligiendo cuánto correo se trae.
+pub async fn sync_session_with(
+    session: &mut ImapSession,
+    store: &mut Store,
+    account_id: &str,
+    options: SyncOptions,
+) -> Result<AccountReport> {
     // Primero lo pendiente del usuario, para comparar después con un servidor al día.
     let tasks = crate::tasks::run_due_tasks(session, store, account_id).await?;
     let folders_removed = sync_folder_list(session, store, account_id).await?;
@@ -279,7 +304,7 @@ pub async fn sync_session(
         if folder.selectable {
             report
                 .folders
-                .push(sync_folder(session, store, account_id, &folder).await?);
+                .push(sync_folder(session, store, account_id, &folder, options).await?);
         }
     }
     Ok(report)
@@ -291,8 +316,18 @@ pub async fn sync_account(
     store: &mut Store,
     account_id: &str,
 ) -> Result<AccountReport> {
+    sync_account_with(config, store, account_id, SyncOptions::default()).await
+}
+
+/// Como [`sync_account`], eligiendo cuánto correo se trae.
+pub async fn sync_account_with(
+    config: &ImapConfig,
+    store: &mut Store,
+    account_id: &str,
+    options: SyncOptions,
+) -> Result<AccountReport> {
     let mut session = ImapSession::connect(config).await?;
-    let report = sync_session(&mut session, store, account_id).await?;
+    let report = sync_session_with(&mut session, store, account_id, options).await?;
     session.logout().await?;
     Ok(report)
 }
@@ -326,6 +361,26 @@ pub async fn watch_account(
     store: &mut Store,
     account_id: &str,
     poll_interval: Duration,
+    on_event: impl FnMut(WatchEvent),
+) -> Result<std::convert::Infallible> {
+    watch_account_with(
+        config,
+        store,
+        account_id,
+        poll_interval,
+        SyncOptions::default(),
+        on_event,
+    )
+    .await
+}
+
+/// Como [`watch_account`], eligiendo cuánto correo se trae.
+pub async fn watch_account_with(
+    config: &ImapConfig,
+    store: &mut Store,
+    account_id: &str,
+    poll_interval: Duration,
+    options: SyncOptions,
     mut on_event: impl FnMut(WatchEvent),
 ) -> Result<std::convert::Infallible> {
     let mut retry_in = RETRY_MIN;
@@ -335,6 +390,7 @@ pub async fn watch_account(
             store,
             account_id,
             poll_interval,
+            options,
             &mut on_event,
             &mut retry_in,
         )
@@ -359,12 +415,13 @@ async fn watch_connection(
     store: &mut Store,
     account_id: &str,
     poll_interval: Duration,
+    options: SyncOptions,
     on_event: &mut impl FnMut(WatchEvent),
     retry_in: &mut Duration,
 ) -> Result<std::convert::Infallible> {
     let mut session = ImapSession::connect(config).await?;
     loop {
-        let report = sync_session(&mut session, store, account_id).await?;
+        let report = sync_session_with(&mut session, store, account_id, options).await?;
         // Una pasada completa demuestra que la conexión funciona.
         *retry_in = RETRY_MIN;
         on_event(WatchEvent::Synced(report));
