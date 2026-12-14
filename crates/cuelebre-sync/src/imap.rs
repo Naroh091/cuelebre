@@ -258,6 +258,16 @@ pub enum IdleOutcome {
     Changed,
     /// Pasó el tiempo máximo sin avisos.
     TimedOut,
+    /// Quien esperaba pidió salir antes de tiempo.
+    Woken,
+}
+
+/// Hasta dónde se conoce una carpeta: lo que el servidor dijo de ella al
+/// terminar la última sincronización.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KnownState {
+    pub uid_next: Option<u32>,
+    pub highest_modseq: Option<u64>,
 }
 
 /// Una sesión IMAP autenticada.
@@ -363,17 +373,59 @@ impl ImapSession {
     /// órdenes; la devuelve al terminar. Si hay un error la conexión se da por
     /// perdida y hay que volver a conectar. `timeout` debe quedar por debajo
     /// de los 29 minutos que los servidores toleran sin actividad.
-    pub async fn idle(mut self, folder: &str, timeout: Duration) -> Result<(Self, IdleOutcome)> {
+    pub async fn idle(self, folder: &str, timeout: Duration) -> Result<(Self, IdleOutcome)> {
+        self.idle_until(folder, timeout, std::future::pending(), None)
+            .await
+    }
+
+    /// Como [`ImapSession::idle`], pero la espera termina también cuando lo
+    /// hace `wake`, sin perder la conexión.
+    ///
+    /// IDLE solo avisa de lo que ocurre mientras dura. Para no perder lo que
+    /// llegó entre la última sincronización y este momento, `known` indica el
+    /// estado que se conoce de la carpeta: si el servidor ya muestra otro, se
+    /// devuelve [`IdleOutcome::Changed`] sin esperar.
+    pub async fn idle_until(
+        mut self,
+        folder: &str,
+        timeout: Duration,
+        wake: impl Future<Output = ()>,
+        known: Option<KnownState>,
+    ) -> Result<(Self, IdleOutcome)> {
         if !self.has_capability("IDLE") {
             return Err(ImapError::Unsupported("IDLE"));
         }
-        self.session.select(folder).await?;
+        let mailbox = if self.has_capability("CONDSTORE") {
+            self.session.select_condstore(folder).await?
+        } else {
+            self.session.select(folder).await?
+        };
+        if let Some(known) = known {
+            let moved = mailbox.uid_next != known.uid_next
+                || (mailbox.highest_modseq.is_some()
+                    && mailbox.highest_modseq != known.highest_modseq);
+            if moved {
+                return Ok((self, IdleOutcome::Changed));
+            }
+        }
         let mut handle = self.session.idle();
         handle.init().await?;
-        let (wait, _interrupt) = handle.wait_with_timeout(timeout);
-        let outcome = match wait.await? {
+        let response = {
+            let (wait, interrupt) = handle.wait_with_timeout(timeout);
+            let mut wait = Box::pin(wait);
+            tokio::select! {
+                response = &mut wait => response?,
+                () = wake => {
+                    // Soltar el interruptor hace que la espera termine enseguida.
+                    drop(interrupt);
+                    wait.await?
+                }
+            }
+        };
+        let outcome = match response {
             IdleResponse::NewData(_) => IdleOutcome::Changed,
-            IdleResponse::Timeout | IdleResponse::ManualInterrupt => IdleOutcome::TimedOut,
+            IdleResponse::Timeout => IdleOutcome::TimedOut,
+            IdleResponse::ManualInterrupt => IdleOutcome::Woken,
         };
         let session = handle.done().await?;
         Ok((

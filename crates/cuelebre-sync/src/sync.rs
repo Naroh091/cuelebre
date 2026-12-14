@@ -15,7 +15,7 @@ use cuelebre_core::store::{Folder, RemoteState, StoreError};
 use cuelebre_core::{MessageFlags, Store, mime};
 use futures::TryStreamExt;
 
-use crate::imap::{ImapConfig, ImapError, ImapSession, uid_set};
+use crate::imap::{ImapConfig, ImapError, ImapSession, KnownState, uid_set};
 
 /// Tiempo máximo en IDLE antes de repasar todas las carpetas. IDLE solo vigila
 /// una carpeta, así que el resto se entera de sus cambios en este repaso.
@@ -393,6 +393,33 @@ pub async fn watch_account_with(
     account_id: &str,
     poll_interval: Duration,
     options: SyncOptions,
+    on_event: impl FnMut(WatchEvent),
+) -> Result<std::convert::Infallible> {
+    let never = tokio::sync::Notify::new();
+    watch_account_woken(
+        config,
+        store,
+        account_id,
+        poll_interval,
+        options,
+        &never,
+        on_event,
+    )
+    .await
+}
+
+/// Como [`watch_account_with`], con un aviso para no esperar.
+///
+/// Al notificar `wake`, la cuenta deja la espera y hace otra pasada enseguida.
+/// Sirve para enviar al servidor una tarea recién encolada desde otra conexión
+/// a la base de datos. Un aviso que llega durante una pasada no se pierde.
+pub async fn watch_account_woken(
+    config: &ImapConfig,
+    store: &mut Store,
+    account_id: &str,
+    poll_interval: Duration,
+    options: SyncOptions,
+    wake: &tokio::sync::Notify,
     mut on_event: impl FnMut(WatchEvent),
 ) -> Result<std::convert::Infallible> {
     let mut retry_in = RETRY_MIN;
@@ -401,8 +428,11 @@ pub async fn watch_account_with(
             config,
             store,
             account_id,
-            poll_interval,
-            options,
+            &Pace {
+                poll_interval,
+                options,
+                wake,
+            },
             &mut on_event,
             &mut retry_in,
         )
@@ -421,27 +451,45 @@ pub async fn watch_account_with(
     }
 }
 
+/// Cada cuánto y cuánto se sincroniza mientras se vigila.
+struct Pace<'a> {
+    poll_interval: Duration,
+    options: SyncOptions,
+    wake: &'a tokio::sync::Notify,
+}
+
 /// Vigila la cuenta sobre una única conexión, hasta que esta falle.
 async fn watch_connection(
     config: &ImapConfig,
     store: &mut Store,
     account_id: &str,
-    poll_interval: Duration,
-    options: SyncOptions,
+    pace: &Pace<'_>,
     on_event: &mut impl FnMut(WatchEvent),
     retry_in: &mut Duration,
 ) -> Result<std::convert::Infallible> {
     let mut session = ImapSession::connect(config).await?;
     loop {
-        let report = sync_session_with(&mut session, store, account_id, options).await?;
+        let report = sync_session_with(&mut session, store, account_id, pace.options).await?;
         // Una pasada completa demuestra que la conexión funciona.
         *retry_in = RETRY_MIN;
         on_event(WatchEvent::Synced(report));
         let folder = watched_folder(store, account_id)?;
         session = if session.has_capability("IDLE") {
-            session.idle(&folder, poll_interval).await?.0
+            let known = store
+                .folder_by_path(account_id, &folder)?
+                .map(|folder| KnownState {
+                    uid_next: folder.uid_next,
+                    highest_modseq: folder.highest_modseq,
+                });
+            session
+                .idle_until(&folder, pace.poll_interval, pace.wake.notified(), known)
+                .await?
+                .0
         } else {
-            tokio::time::sleep(poll_interval).await;
+            tokio::select! {
+                () = tokio::time::sleep(pace.poll_interval) => {}
+                () = pace.wake.notified() => {}
+            }
             session
         };
     }

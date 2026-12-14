@@ -9,7 +9,7 @@ use cuelebre_core::{FolderRole, Mark, Store, TaskKind, TaskState};
 use cuelebre_sync::imap::{Auth, ImapConfig, ImapError, ImapSession, Security};
 use cuelebre_sync::sync::{
     SyncOptions, WatchEvent, sync_account, sync_folder, sync_session, sync_session_with,
-    watch_account,
+    watch_account, watch_account_woken,
 };
 use cuelebre_sync::tasks::run_due_tasks;
 use cuelebre_testkit::{Imap, PASSWORD};
@@ -249,24 +249,24 @@ async fn watching_picks_up_new_mail_without_polling() {
 
     assert_eq!(next_sync().await.added(), seeded);
 
-    // Se deja tiempo a que la cuenta entre en IDLE antes de entregar el mensaje.
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let started = std::time::Instant::now();
-    Imap::login(&user)
-        .unwrap()
-        .append(
-            "INBOX",
-            "",
-            None,
-            b"Subject: aviso\r\nMessage-ID: <aviso@x>\r\n\r\nhola\r\n",
-        )
-        .unwrap();
-    assert_eq!(next_sync().await.added(), 1);
-    assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "tardó {:?}",
-        started.elapsed()
-    );
+    // Dos entregas: una nada más terminar la pasada, cuando la cuenta puede
+    // no haber entrado aún en IDLE, y otra con la espera ya en marcha.
+    for (number, pause) in [(1, 0), (2, 700)] {
+        tokio::time::sleep(Duration::from_millis(pause)).await;
+        let started = std::time::Instant::now();
+        let message =
+            format!("Subject: aviso {number}\r\nMessage-ID: <aviso{number}@x>\r\n\r\nhola\r\n");
+        Imap::login(&user)
+            .unwrap()
+            .append("INBOX", "", None, message.as_bytes())
+            .unwrap();
+        assert_eq!(next_sync().await.added(), 1, "entrega {number}");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "tardó {:?}",
+            started.elapsed()
+        );
+    }
 
     watcher.abort();
 }
@@ -649,4 +649,68 @@ async fn a_message_limit_keeps_only_the_newest_of_each_folder() {
     assert_eq!((inbox_report.added, inbox_report.removed), (1, 1));
     let newest: Vec<u32> = (seeded - 2..=seeded + 1).collect();
     assert_eq!(store.uids(inbox.id).unwrap(), newest);
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn a_wake_up_sends_a_new_task_without_waiting_for_the_next_poll() {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    let user = unique_user("despertar");
+    seed(&user);
+    // Dos conexiones a la misma base de datos: la que sincroniza y la de la interfaz.
+    let path = std::env::temp_dir().join(format!("cuelebre-{user}.db"));
+    let ui = Store::open(&path).unwrap();
+    ui.upsert_account(&user, &user, "").unwrap();
+    let mut ui = ui;
+
+    let wake = Arc::new(tokio::sync::Notify::new());
+    let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let watcher = tokio::spawn({
+        let (user, path, wake) = (user.clone(), path.clone(), wake.clone());
+        async move {
+            let mut store = Store::open(&path).unwrap();
+            let config = config(&user, Security::Tls);
+            // El repaso periódico queda muy lejos: solo el aviso puede despertarla.
+            let poll = Duration::from_secs(600);
+            watch_account_woken(
+                &config,
+                &mut store,
+                &user,
+                poll,
+                SyncOptions::default(),
+                &wake,
+                |event| {
+                    let _ = events_tx.send(event);
+                },
+            )
+            .await
+        }
+    });
+    let mut next_sync = async || {
+        let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await;
+        match event.expect("la cuenta no reaccionó a tiempo").unwrap() {
+            WatchEvent::Synced(report) => report,
+            WatchEvent::Disconnected { error, .. } => panic!("conexión perdida: {error}"),
+        }
+    };
+    next_sync().await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let inbox = ui.folder_by_path(&user, "INBOX").unwrap().unwrap();
+    ui.enqueue_task(&user, &mark(inbox.id, &[1], Mark::Flagged, true))
+        .unwrap();
+    assert!(!server_flags(&user, "INBOX", 1).contains("\\Flagged"));
+    let started = std::time::Instant::now();
+    wake.notify_one();
+    let report = next_sync().await;
+    assert_eq!(report.tasks.done, 1);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(server_flags(&user, "INBOX", 1).contains("\\Flagged"));
+
+    watcher.abort();
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
 }
