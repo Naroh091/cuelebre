@@ -1,0 +1,28 @@
+From: Bea Castro <bea@cuelebre.test>
+To: Ana Prieto <ana@cuelebre.test>
+Subject: Informe trimestral
+Date: Wed, 04 Nov 2026 11:05:33 +0100
+Message-ID: <adjunto-003@cuelebre.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="mix-003"
+
+--mix-003
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Te adjunto el informe y los datos en CSV.
+
+--mix-003
+Content-Type: text/csv; charset=UTF-8; name="datos.csv"
+Content-Disposition: attachment; filename="datos.csv"
+Content-Transfer-Encoding: base64
+
+bWVzLHZpc2l0YXMKZW5lcm8sMTIwCmZlYnJlcm8sMTM0Cm1hcnpvLDE1OAo=
+--mix-003
+Content-Type: application/octet-stream
+Content-Disposition: attachment;
+ filename*=UTF-8''informe%20a%C3%B1o%202026.txt
+Content-Transfer-Encoding: base64
+
+SW5mb3JtZSB0cmltZXN0cmFsIGRlIHBydWViYS4K
+--mix-003--

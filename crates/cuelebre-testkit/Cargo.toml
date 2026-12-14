@@ -1,0 +1,11 @@
+[package]
+name = "cuelebre-testkit"
+description = "Utilidades para pruebas de integración contra el servidor de correo local"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

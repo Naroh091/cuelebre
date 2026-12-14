@@ -25,4 +25,16 @@ name = "cuelebre-sync"
 version = "0.0.1"
 dependencies = [
  "cuelebre-core",
+ "cuelebre-testkit",
+]
+
+[[package]]
+name = "cuelebre-testkit"
+version = "0.0.1"
+
+[[package]]
+name = "xtask"
+version = "0.0.1"
+dependencies = [
+ "cuelebre-testkit",
 ]

@@ -1,0 +1,13 @@
+From: remitente sin formato
+To: ana@cuelebre.test
+Subject:   asunto con   espacios   y sin fecha ni identificador
+Content-Type: multipart/mixed; boundary="roto-009"
+
+--roto-009
+Content-Type: text/plain
+
+Este mensaje no tiene Date ni Message-ID y su ultima parte no se cierra.
+--roto-009
+Content-Type: text/plain; charset=desconocido-x
+
+Parte con un juego de caracteres que no existe.

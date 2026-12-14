@@ -1,0 +1,26 @@
+# Servidor de correo local para pruebas de integración. No usar fuera de desarrollo.
+name: cuelebre-mail
+
+services:
+  dovecot:
+    image: dovecot/dovecot:2.4.5
+    environment:
+      # Cualquier nombre de usuario es válido con esta contraseña.
+      USER_PASSWORD: cuelebre
+    ports:
+      - "127.0.0.1:31143:31143" # IMAP (STARTTLS o texto claro)
+      - "127.0.0.1:31993:31993" # IMAP sobre TLS
+      - "127.0.0.1:31587:31587" # Submission (STARTTLS)
+      - "127.0.0.1:31465:31465" # Submission sobre TLS
+    volumes:
+      - ./dovecot/90-cuelebre.conf:/etc/dovecot/conf.d/90-cuelebre.conf:ro
+    depends_on:
+      - mailpit
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    ports:
+      - "127.0.0.1:8025:8025" # Interfaz web y API con el correo saliente capturado

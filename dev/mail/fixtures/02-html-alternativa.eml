@@ -1,0 +1,30 @@
+From: =?UTF-8?B?Q2FybG9zIE5vcmllZ2EgTcOpbmRleg==?= <carlos@cuelebre.test>
+To: Ana Prieto <ana@cuelebre.test>
+Cc: Bea Castro <bea@cuelebre.test>
+Subject: =?UTF-8?Q?Presentaci=C3=B3n_de_oto=C3=B1o_=E2=80=94_versi=C3=B3n_final?=
+Date: Tue, 03 Nov 2026 17:42:10 +0100
+Message-ID: <html-002@cuelebre.test>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="alt-002"
+
+--alt-002
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+Hola:
+
+Aqu=C3=AD va la presentaci=C3=B3n de oto=C3=B1o. =C2=BFPuedes revisarla ma=
+=C3=B1ana?
+
+Carlos
+--alt-002
+Content-Type: text/html; charset=UTF-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><body>
+<p>Hola:</p>
+<p>Aqu=C3=AD va la <strong>presentaci=C3=B3n de oto=C3=B1o</strong>. =C2=BF=
+Puedes revisarla ma=C3=B1ana?</p>
+<p>Carlos</p>
+</body></html>
+--alt-002--

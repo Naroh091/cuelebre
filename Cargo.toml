@@ -5,6 +5,8 @@ members = [
     "crates/cuelebre-sync",
     "crates/cuelebre-cli",
     "crates/cuelebre-mcp",
+    "crates/cuelebre-testkit",
+    "xtask",
 ]
 
 [workspace.package]
@@ -16,6 +18,7 @@ publish = false
 
 [workspace.dependencies]
 cuelebre-core = { path = "crates/cuelebre-core" }
+cuelebre-testkit = { path = "crates/cuelebre-testkit" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

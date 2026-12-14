@@ -1,0 +1,24 @@
+From: Bea Castro <bea@cuelebre.test>
+To: Ana Prieto <ana@cuelebre.test>
+Subject: Logo nuevo
+Date: Fri, 06 Nov 2026 13:20:00 +0100
+Message-ID: <inline-007@cuelebre.test>
+MIME-Version: 1.0
+Content-Type: multipart/related; boundary="rel-007"
+
+--rel-007
+Content-Type: text/html; charset=UTF-8
+
+<html><body><p>Mira el logo:</p><img src="cid:logo@cuelebre.test" alt="logo">
+<img src="http://tracker.invalid/pixel.gif" width="1" height="1">
+<script>document.title = "no deberia ejecutarse"</script>
+</body></html>
+--rel-007
+Content-Type: image/png; name="logo.png"
+Content-ID: <logo@cuelebre.test>
+Content-Disposition: inline; filename="logo.png"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA
+60e6kgAAAABJRU5ErkJggg==
+--rel-007--

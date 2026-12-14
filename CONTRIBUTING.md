@@ -11,6 +11,13 @@ cargo test --workspace
 cargo build --workspace
 ```
 
+Las pruebas de integración necesitan además el servidor de correo local, que corre en Docker. Consulta [dev/mail/README.md](dev/mail/README.md).
+
+```sh
+cargo xtask mail reset
+cargo test --workspace -- --ignored
+```
+
 ## Normas
 
 - Trabaja en una rama y abre un pull request contra `main`.
