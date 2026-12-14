@@ -1,0 +1,18 @@
+[package]
+name = "cuelebre-cli"
+description = "CLI de Cuelebre"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "cuelebre"
+path = "src/main.rs"
+
+[dependencies]
+cuelebre-core.workspace = true
+
+[lints]
+workspace = true

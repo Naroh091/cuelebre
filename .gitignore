@@ -1,0 +1,12 @@
+/target
+node_modules/
+dist/
+.DS_Store
+.idea/
+.vscode/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+.claude/settings.local.json

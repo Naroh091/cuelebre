@@ -1,0 +1,14 @@
+[package]
+name = "cuelebre-mcp"
+description = "Servidor MCP de Cuelebre"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+cuelebre-core.workspace = true
+
+[lints]
+workspace = true

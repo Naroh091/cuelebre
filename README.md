@@ -1,0 +1,46 @@
+# Cuelebre
+
+Cliente de correo de escritorio, rápido y local, con IA opcional y control por agentes.
+
+> Estado: en fase inicial. Todavía no hay nada utilizable.
+
+## Objetivos
+
+- **Núcleo nativo en Rust**: sincronización, base de datos y búsqueda.
+- **IA con tus propias claves (BYOK)**: Anthropic, cualquier endpoint compatible con OpenAI o modelos locales. Sin intermediarios.
+- **Búsqueda semántica** con vectores, además de la búsqueda de texto completo.
+- **Control por agentes**: CLI, servidor MCP y ACP, con permisos y registro de auditoría.
+- **Interfaz rediseñada**, sobre Tauri 2.
+- **Sin servicios de pago ni cuenta obligatoria**: todo funciona en local o es autoalojable.
+
+## Estructura
+
+| Crate | Contenido |
+|---|---|
+| `crates/cuelebre-core` | Dominio, base de datos local y API del núcleo |
+| `crates/cuelebre-sync` | Motor de sincronización (IMAP, SMTP) |
+| `crates/cuelebre-cli` | CLI `cuelebre` |
+| `crates/cuelebre-mcp` | Servidor MCP |
+
+La aplicación de escritorio (Tauri 2) se añadirá más adelante. Las decisiones de arquitectura se documentan en `docs/adr/`.
+
+## Desarrollo
+
+Requiere Rust estable, instalado con [rustup](https://rustup.rs).
+
+```sh
+cargo build --workspace
+cargo test --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Consulta [CONTRIBUTING.md](CONTRIBUTING.md) antes de enviar cambios.
+
+## Origen y licencia
+
+Cuelebre es una obra derivada de [Mailspring](https://github.com/Foundry376/Mailspring) y de [Mailspring-Sync](https://github.com/Foundry376/Mailspring-Sync), de Foundry 376, LLC y sus colaboradores, ambos bajo GPL-3.0. Reimplementa su diseño en Rust y puede incluir código portado de esos proyectos.
+
+Cuelebre es un proyecto independiente. No está afiliado a Mailspring ni a Foundry 376, ni cuenta con su respaldo.
+
+Se distribuye bajo la licencia [GPL-3.0](LICENSE).

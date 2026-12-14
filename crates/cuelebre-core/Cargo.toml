@@ -1,0 +1,11 @@
+[package]
+name = "cuelebre-core"
+description = "Dominio, base de datos y API del núcleo de Cuelebre"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
