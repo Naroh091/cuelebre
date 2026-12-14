@@ -1,0 +1,471 @@
+// Estado de la aplicación: cuentas, carpetas, lista visible, hilo abierto y acciones.
+// La interfaz no guarda datos por su cuenta: pinta lo que devuelve el núcleo, aplica cada acción al momento
+// (optimista) y recarga cuando llega el aviso de sincronización.
+import { SvelteSet } from 'svelte/reactivity';
+import { api, errorText, type Account, type Address, type Backend, type Folder, type FolderRole, type Message, type SyncStatus, type Thread } from './api';
+import { folderName, sortFolders } from './format';
+
+export const PAGE = 50;
+
+export type View =
+  /** `accountId` nulo: bandeja unificada de todas las cuentas. `folderId` nulo: la bandeja de entrada de la cuenta. */
+  | { kind: 'folder'; accountId: string | null; folderId: number | null }
+  | { kind: 'search'; query: string };
+
+type Source = { accountId: string; folderId: number | null; offset: number; done: boolean };
+type Toast = { text: string; bad: boolean };
+
+export const threadKey = (t: Pick<Thread, 'accountId' | 'id'>) => `${t.accountId}:${t.id}`;
+const byDate = (a: Thread, b: Thread) => (b.lastDate ?? 0) - (a.lastDate ?? 0);
+
+class AppState {
+  ready = $state(false);
+  fatal = $state<string | null>(null);
+  accounts = $state<Account[]>([]);
+  folders = $state<Record<string, Folder[]>>({});
+  status = $state<Record<string, SyncStatus>>({});
+
+  view = $state<View>({ kind: 'folder', accountId: null, folderId: null });
+  threads = $state<Thread[]>([]);
+  loading = $state(false);
+  loadingMore = $state(false);
+  listError = $state<string | null>(null);
+  /** Fila con el cursor del teclado y conversación abierta en la lectura (claves de `threadKey`). */
+  cursorKey = $state<string | null>(null);
+  openKey = $state<string | null>(null);
+
+  messages = $state<Message[]>([]);
+  messagesLoading = $state(false);
+  messagesError = $state<string | null>(null);
+  /** Mensajes desplegados y mensajes con las imágenes remotas permitidas (por id). */
+  expanded = new SvelteSet<number>();
+  remoteImages = new SvelteSet<number>();
+
+  personOpen = $state(false);
+  paletteOpen = $state(false);
+  toast = $state<Toast | null>(null);
+  canAddGmail = $state(false);
+  addingAccount = $state(false);
+  addError = $state<string | null>(null);
+
+  #api!: Backend;
+  #sources: Source[] = [];
+  #listToken = 0;
+  #openToken = 0;
+  #toastTimer: ReturnType<typeof setTimeout> | undefined;
+  #sourcesLeft = $state(0);
+
+  openThread = $derived(this.threads.find((t) => threadKey(t) === this.openKey) ?? null);
+  cursorThread = $derived(this.threads.find((t) => threadKey(t) === this.cursorKey) ?? null);
+  /** Sobre qué conversación actúan los atajos: la del cursor y, si no hay, la abierta. */
+  activeThread = $derived(this.cursorThread ?? this.openThread);
+  hasMore = $derived(this.view.kind === 'folder' && this.#sourcesLeft > 0);
+  ownEmails = $derived(new Set(this.accounts.map((a) => a.email.toLowerCase())));
+
+  /** Carpeta que se está mirando, si es una sola. */
+  viewFolder = $derived.by(() => {
+    const v = this.view;
+    if (v.kind !== 'folder' || v.accountId === null) return null;
+    return v.folderId === null ? this.roleFolder(v.accountId, 'inbox') : (this.folders[v.accountId]?.find((f) => f.id === v.folderId) ?? null);
+  });
+
+  title = $derived.by(() => {
+    const v = this.view;
+    if (v.kind === 'search') return `Resultados de «${v.query}»`;
+    if (v.accountId === null) return this.accounts.length > 1 ? 'Bandeja unificada' : 'Bandeja de entrada';
+    return this.viewFolder ? folderName(this.viewFolder) : 'Bandeja de entrada';
+  });
+
+  /** No leídos en las bandejas de entrada de todas las cuentas. */
+  inboxUnread = $derived(this.accounts.reduce((n, a) => n + (this.roleFolder(a.id, 'inbox')?.unread ?? 0), 0));
+
+  // ---------- Arranque y avisos del núcleo ----------
+
+  async start(): Promise<() => void> {
+    let offSynced = () => {};
+    let offStatus = () => {};
+    try {
+      this.#api = await api();
+      offSynced = await this.#api.onSynced((e) => {
+        if (e.added || e.removed || e.flagsUpdated) void this.refresh(e.accountId);
+      });
+      offStatus = await this.#api.onSyncStatus((s) => (this.status[s.accountId] = s));
+      this.canAddGmail = await this.#api.canAddGmailAccount().catch(() => false);
+      await this.loadAccounts();
+    } catch (e) {
+      this.fatal = errorText(e);
+    }
+    this.ready = true;
+    return () => {
+      offSynced();
+      offStatus();
+      clearTimeout(this.#toastTimer);
+    };
+  }
+
+  async loadAccounts() {
+    this.accounts = await this.#api.listAccounts();
+    const lists = await Promise.all(this.accounts.map((a) => this.#api.listFolders(a.id)));
+    const folders: Record<string, Folder[]> = {};
+    this.accounts.forEach((a, i) => (folders[a.id] = lists[i] ?? []));
+    this.folders = folders;
+    const status: Record<string, SyncStatus> = {};
+    for (const s of await this.#api.syncStatus()) status[s.accountId] = s;
+    this.status = status;
+    const v = this.view;
+    if (v.kind === 'folder' && v.accountId !== null && !this.accounts.some((a) => a.id === v.accountId)) {
+      this.view = { kind: 'folder', accountId: null, folderId: null };
+    }
+    if (this.accounts.length) await this.loadList();
+    else this.threads = [];
+  }
+
+  /** Tras una sincronización: carpetas y lista visible, sin perder selección ni posición. */
+  async refresh(accountId: string) {
+    if (!this.accounts.some((a) => a.id === accountId)) return;
+    try {
+      this.folders[accountId] = await this.#api.listFolders(accountId);
+      await this.loadList(true);
+      const t = this.openThread;
+      if (t && t.accountId === accountId) await this.#loadMessages(t, true);
+    } catch (e) {
+      this.say(errorText(e), true);
+    }
+  }
+
+  // ---------- Cuentas ----------
+
+  async addGmail() {
+    if (this.addingAccount) return;
+    this.addingAccount = true;
+    this.addError = null;
+    try {
+      const acc = await this.#api.addGmailAccount();
+      await this.loadAccounts();
+      void this.go({ kind: 'folder', accountId: this.accounts.length > 1 ? acc.id : null, folderId: null });
+      this.say(`Cuenta ${acc.email} añadida. Empieza la sincronización.`);
+    } catch (e) {
+      this.addError = errorText(e);
+      if (this.accounts.length) this.say(this.addError, true);
+    } finally {
+      this.addingAccount = false;
+    }
+  }
+
+  async removeAccount(accountId: string) {
+    const acc = this.accounts.find((a) => a.id === accountId);
+    try {
+      await this.#api.removeAccount(accountId);
+      this.openKey = this.cursorKey = null;
+      this.messages = [];
+      await this.loadAccounts();
+      if (acc) this.say(`Cuenta ${acc.email} quitada de este equipo.`);
+    } catch (e) {
+      this.say(errorText(e), true);
+    }
+  }
+
+  // ---------- Carpetas ----------
+
+  roleFolder(accountId: string, role: FolderRole): Folder | null {
+    return this.folders[accountId]?.find((f) => f.role === role) ?? null;
+  }
+  sortedFolders(accountId: string): Folder[] {
+    return sortFolders([...(this.folders[accountId] ?? [])]);
+  }
+  accountIndex(accountId: string): number {
+    return this.accounts.findIndex((a) => a.id === accountId);
+  }
+  account(accountId: string): Account | null {
+    return this.accounts.find((a) => a.id === accountId) ?? null;
+  }
+  isSelf(a: Address): boolean {
+    return this.ownEmails.has(a.email.toLowerCase());
+  }
+
+  // ---------- Lista ----------
+
+  go(view: View): Promise<void> {
+    this.view = view;
+    this.openKey = this.cursorKey = null;
+    this.messages = [];
+    this.messagesError = null;
+    return this.loadList();
+  }
+
+  #makeSources(): Source[] {
+    const v = this.view;
+    if (v.kind !== 'folder') return [];
+    const ids = v.accountId === null ? this.accounts.map((a) => a.id) : [v.accountId];
+    return ids.map((accountId) => ({
+      accountId,
+      // En la bandeja (unificada o de una cuenta) se pide la carpeta con papel de entrada; si la cuenta no la tiene, todo.
+      folderId: v.folderId ?? this.roleFolder(accountId, 'inbox')?.id ?? null,
+      offset: 0,
+      done: false,
+    }));
+  }
+
+  /** Carga la lista visible. Con `keep`, vuelve a pedir lo ya cargado sin tocar selección ni desplazamiento. */
+  async loadList(keep = false) {
+    const token = ++this.#listToken;
+    const v = this.view;
+    if (!keep) {
+      this.loading = true;
+      this.threads = [];
+    }
+    this.listError = null;
+    try {
+      let next: Thread[];
+      if (v.kind === 'search') {
+        next = await this.search(v.query, PAGE);
+        if (token !== this.#listToken) return;
+        this.#sources = [];
+      } else {
+        const sources = this.#makeSources();
+        const prev = keep ? this.#sources : [];
+        const pages = await Promise.all(
+          sources.map((s) => {
+            const had = prev.find((p) => p.accountId === s.accountId && p.folderId === s.folderId)?.offset ?? 0;
+            return this.#api.listThreads(s.accountId, s.folderId, Math.max(PAGE, had), 0);
+          }),
+        );
+        if (token !== this.#listToken) return;
+        sources.forEach((s, i) => {
+          const n = pages[i]?.length ?? 0;
+          s.offset = n;
+          s.done = n < PAGE;
+        });
+        this.#sources = sources;
+        next = pages.flat().sort(byDate);
+      }
+      this.threads = next;
+      this.#sourcesLeft = this.#sources.filter((s) => !s.done).length;
+    } catch (e) {
+      if (token !== this.#listToken) return;
+      this.listError = errorText(e);
+    } finally {
+      if (token === this.#listToken) this.loading = false;
+    }
+  }
+
+  async loadMore() {
+    if (this.loading || this.loadingMore || !this.hasMore) return;
+    const token = this.#listToken;
+    this.loadingMore = true;
+    try {
+      const open = this.#sources.filter((s) => !s.done);
+      const pages = await Promise.all(open.map((s) => this.#api.listThreads(s.accountId, s.folderId, PAGE, s.offset)));
+      if (token !== this.#listToken) return;
+      open.forEach((s, i) => {
+        const n = pages[i]?.length ?? 0;
+        s.offset += n;
+        s.done = n < PAGE;
+      });
+      const seen = new Set(this.threads.map(threadKey));
+      this.threads = [...this.threads, ...pages.flat().filter((t) => !seen.has(threadKey(t)))].sort(byDate);
+      this.#sourcesLeft = this.#sources.filter((s) => !s.done).length;
+    } catch (e) {
+      this.say(errorText(e), true);
+    } finally {
+      this.loadingMore = false;
+    }
+  }
+
+  /** Busca en la cuenta que se está mirando o, en la bandeja unificada, en todas. */
+  async search(query: string, limit: number): Promise<Thread[]> {
+    const v = this.view;
+    const ids = v.kind === 'folder' && v.accountId !== null ? [v.accountId] : this.accounts.map((a) => a.id);
+    const pages = await Promise.all(ids.map((id) => this.#api.searchThreads(id, query, limit)));
+    return pages.flat().sort(byDate).slice(0, limit);
+  }
+
+  /** Otras conversaciones con una persona (para la ficha). */
+  async threadsWith(accountId: string, email: string): Promise<Thread[]> {
+    return this.#api.searchThreads(accountId, email, 8);
+  }
+
+  moveCursor(delta: number) {
+    const list = this.threads;
+    if (!list.length) return;
+    const from = this.cursorKey ?? this.openKey;
+    const i = list.findIndex((t) => threadKey(t) === from);
+    const next = list[Math.min(list.length - 1, Math.max(0, i === -1 ? 0 : i + delta))];
+    if (next) this.cursorKey = threadKey(next);
+    if (i + delta >= list.length - 5) void this.loadMore();
+  }
+
+  // ---------- Lectura ----------
+
+  /** Carpeta que se manda al núcleo junto al hilo, para que `folderId` y `uid` de cada mensaje sirvan en las acciones. */
+  #contextFolder(t: Thread): number | null {
+    const v = this.view;
+    if (v.kind !== 'folder') return null;
+    return v.folderId ?? this.roleFolder(t.accountId, 'inbox')?.id ?? null;
+  }
+
+  async open(t: Thread) {
+    const key = threadKey(t);
+    this.cursorKey = key;
+    if (this.openKey === key) return;
+    this.openKey = key;
+    this.messages = [];
+    this.expanded.clear();
+    await this.#loadMessages(t, false);
+  }
+
+  closeThread() {
+    this.openKey = null;
+    this.messages = [];
+  }
+
+  async #loadMessages(t: Thread, keep: boolean) {
+    const token = ++this.#openToken;
+    if (!keep) this.messagesLoading = true;
+    this.messagesError = null;
+    try {
+      const msgs = await this.#api.getThread(t.id, this.#contextFolder(t));
+      if (token !== this.#openToken) return;
+      this.messages = msgs;
+      if (!keep) {
+        const last = msgs[msgs.length - 1];
+        if (last) this.expanded.add(last.id);
+        // Abrir un hilo no leído lo marca como leído.
+        if (msgs.some((m) => !m.flags.seen)) void this.setSeen(t, true);
+      }
+    } catch (e) {
+      if (token !== this.#openToken) return;
+      this.messagesError = errorText(e);
+    } finally {
+      if (token === this.#openToken) this.messagesLoading = false;
+    }
+  }
+
+  retryOpen() {
+    const t = this.openThread;
+    if (t) void this.#loadMessages(t, false);
+  }
+
+  // ---------- Acciones ----------
+
+  async #messagesOf(t: Thread): Promise<Message[]> {
+    if (threadKey(t) === this.openKey && this.messages.length) return this.messages;
+    return this.#api.getThread(t.id, this.#contextFolder(t));
+  }
+
+  /** Lanza una orden por cada carpeta en la que haya mensajes afectados. */
+  async #perFolder(msgs: Message[], run: (folderId: number, uids: number[]) => Promise<void>) {
+    const groups = new Map<number, number[]>();
+    for (const m of msgs) groups.set(m.folderId, [...(groups.get(m.folderId) ?? []), m.uid]);
+    await Promise.all([...groups].map(([folderId, uids]) => run(folderId, uids)));
+  }
+
+  #bumpUnread(accountId: string, msgs: Message[], delta: number) {
+    for (const m of msgs) {
+      const f = this.folders[accountId]?.find((x) => x.id === m.folderId);
+      if (f) f.unread = Math.max(0, f.unread + delta);
+    }
+  }
+
+  /** Si una orden falla, se cuenta el motivo y se vuelve a lo que diga el núcleo. */
+  async #failed(e: unknown, accountId: string) {
+    this.say(errorText(e), true);
+    await this.refresh(accountId);
+  }
+
+  async setSeen(t: Thread, seen: boolean) {
+    try {
+      const msgs = await this.#messagesOf(t);
+      // «No leído» marca solo el último mensaje, como hacen los demás clientes.
+      const last = msgs[msgs.length - 1];
+      const target = seen ? msgs.filter((m) => !m.flags.seen) : last && last.flags.seen ? [last] : [];
+      if (!target.length) return;
+      t.unreadCount = seen ? 0 : target.length;
+      for (const m of target) m.flags.seen = seen;
+      this.#bumpUnread(t.accountId, target, seen ? -1 : 1);
+      await this.#perFolder(target, (folderId, uids) => this.#api.setMark(t.accountId, folderId, uids, 'seen', seen));
+    } catch (e) {
+      await this.#failed(e, t.accountId);
+    }
+  }
+
+  async toggleSeen(t: Thread) {
+    await this.setSeen(t, t.unreadCount > 0);
+    if (t.unreadCount > 0 && threadKey(t) === this.openKey) this.closeThread();
+  }
+
+  async toggleFlag(t: Thread) {
+    const flag = t.flaggedCount === 0;
+    try {
+      const msgs = await this.#messagesOf(t);
+      const last = msgs[msgs.length - 1];
+      const target = flag ? (last ? [last] : []) : msgs.filter((m) => m.flags.flagged);
+      if (!target.length) return;
+      t.flaggedCount = flag ? target.length : 0;
+      for (const m of target) m.flags.flagged = flag;
+      await this.#perFolder(target, (folderId, uids) => this.#api.setMark(t.accountId, folderId, uids, 'flagged', flag));
+    } catch (e) {
+      await this.#failed(e, t.accountId);
+    }
+  }
+
+  /** Quita la conversación de la lista y deja el cursor en la siguiente. */
+  #drop(t: Thread) {
+    const key = threadKey(t);
+    const i = this.threads.findIndex((x) => threadKey(x) === key);
+    if (i === -1) return;
+    const next = this.threads[i + 1] ?? this.threads[i - 1] ?? null;
+    this.threads.splice(i, 1);
+    if (this.openKey === key) this.closeThread();
+    if (this.cursorKey === key) this.cursorKey = next ? threadKey(next) : null;
+  }
+
+  async trash(t: Thread) {
+    try {
+      const msgs = await this.#messagesOf(t);
+      this.#bumpUnread(t.accountId, msgs.filter((m) => !m.flags.seen), -1);
+      this.#drop(t);
+      await this.#perFolder(msgs, (folderId, uids) => this.#api.trashMessages(t.accountId, folderId, uids));
+      this.say('Enviada a la papelera.');
+    } catch (e) {
+      await this.#failed(e, t.accountId);
+    }
+  }
+
+  /** Destino de «Archivar»: la carpeta con papel de archivo y, si no existe (Gmail), «Todo el correo». */
+  archiveFolder(accountId: string): Folder | null {
+    return this.roleFolder(accountId, 'archive') ?? this.roleFolder(accountId, 'all');
+  }
+
+  async archive(t: Thread) {
+    const dest = this.archiveFolder(t.accountId);
+    if (!dest) return this.say('Esta cuenta no tiene carpeta de archivo.', true);
+    await this.moveTo(t, dest, 'Archivada.');
+  }
+
+  async moveTo(t: Thread, dest: Folder, done = `Movida a ${folderName(dest)}.`) {
+    try {
+      const msgs = await this.#messagesOf(t);
+      const from = this.#contextFolder(t);
+      // Se mueven los mensajes de la carpeta que se está mirando; en una búsqueda, todos los que no estén ya en el destino.
+      const target = msgs.filter((m) => m.folderId !== dest.id && (from === null || m.folderId === from));
+      if (!target.length) return this.say(`Ya está en ${folderName(dest)}.`);
+      this.#bumpUnread(t.accountId, target.filter((m) => !m.flags.seen), -1);
+      this.#drop(t);
+      await this.#perFolder(target, (folderId, uids) => this.#api.moveMessages(t.accountId, folderId, uids, dest.id));
+      this.say(done);
+    } catch (e) {
+      await this.#failed(e, t.accountId);
+    }
+  }
+
+  // ---------- Avisos ----------
+
+  say(text: string, bad = false) {
+    clearTimeout(this.#toastTimer);
+    this.toast = { text, bad };
+    this.#toastTimer = setTimeout(() => (this.toast = null), bad ? 7000 : 3200);
+  }
+}
+
+export const app = new AppState();

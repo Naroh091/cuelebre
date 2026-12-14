@@ -1,0 +1,73 @@
+/* Tokens de diseño de Cuelebre, extraídos de la maqueta aprobada (design/opciones/c-v2-espacio-de-trabajo.html).
+   Las superficies salen de un tono (--h) y una saturación (--s) que fija el tema de color; ver themes.css y lib/look.svelte.ts. */
+:root {
+  /* Tipografía: solo fuentes del sistema, sin red */
+  --ui: Seravek, 'Segoe UI Variable Text', 'Segoe UI', Ubuntu, Cantarell, 'Noto Sans', system-ui, sans-serif;
+  --serif: Optima, Candara, 'URW Classico', 'Noto Sans Display', 'Segoe UI', sans-serif;
+
+  /* Radios */
+  --r1: 6px;
+  --r2: 10px;
+  --r3: 14px;
+
+  /* Rejilla fija de la cabecera por tramo de ancho: marca, fecha, omnibarra (el resto es la escena) */
+  --hh: 92px;
+  --c1: 208px;
+  --c2: 300px;
+  --c3: 480px;
+  --rail: 222px;
+  --status: 28px;
+
+  /* Estados */
+  --gold: #8a5a00;
+  --gold-bg: #fff0c7;
+  --gold-line: #e9c76b;
+  --ok: #17704c;
+  --ok-bg: #ddf3e8;
+  --bad: #b42f2f;
+  --bad-bg: #fbe4e2;
+  --star: #d99a00;
+
+  --shadow: 0 1px 2px rgba(23, 26, 38, 0.06), 0 8px 28px rgba(35, 30, 110, 0.12);
+  --shadow2: 0 18px 60px rgba(20, 18, 70, 0.28);
+
+  /* Duración del paso entre momentos del día */
+  --day-t: 3.5s;
+}
+
+:root[data-theme='dark'] {
+  --gold: #f0c660;
+  --gold-bg: #3a2f12;
+  --gold-line: #6b5620;
+  --ok: #6fd3a4;
+  --ok-bg: #16352a;
+  --bad: #ff9a92;
+  --bad-bg: #3d1d1d;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 28px rgba(0, 0, 0, 0.45);
+  --shadow2: 0 18px 60px rgba(0, 0, 0, 0.65);
+}
+
+:root[data-scene='none'] {
+  --hh: 56px;
+}
+:root[data-density='compacta'] {
+  --hh: 84px;
+}
+:root[data-density='compacta'][data-scene='none'] {
+  --hh: 50px;
+}
+
+@media (max-width: 1399px) {
+  :root {
+    --c2: 262px;
+    --c3: 400px;
+  }
+}
+@media (max-width: 1199px) {
+  :root {
+    --c1: 190px;
+    --c2: 254px;
+    --c3: 300px;
+    --rail: 204px;
+  }
+}

@@ -1,4 +1,6 @@
 /target
+/apps/desktop/src-tauri/target
+/apps/desktop/src-tauri/gen
 node_modules/
 dist/
 .DS_Store
@@ -10,3 +12,5 @@ dist/
 .env
 .env.*
 .claude/settings.local.json
+/apps/desktop/node_modules
+/apps/desktop/dist

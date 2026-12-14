@@ -1,0 +1,47 @@
+# Cuelebre: aplicación de escritorio
+
+Ventana de Tauri 2 con una interfaz en Svelte 5. El backend (`src-tauri`) usa
+los mismos módulos que la línea de órdenes: `cuelebre-core` y `cuelebre-sync`.
+
+## Arrancar en desarrollo
+
+Hace falta Rust, Node 22 y, en Linux, las bibliotecas de WebKitGTK 4.1.
+
+```sh
+cd apps/desktop
+npm ci
+npx tauri dev
+```
+
+Variables de entorno:
+
+- `CUELEBRE_DB`: ruta de la base de datos. Sin ella se usa `cuelebre.db` en la
+  carpeta de datos de la aplicación.
+- `CUELEBRE_GOOGLE_CLIENT_ID` y `CUELEBRE_GOOGLE_CLIENT_SECRET`: datos de la
+  aplicación OAuth de Google, necesarios para «Añadir cuenta de Gmail».
+  Cómo conseguirlos: [docs/gmail-oauth.md](../../docs/gmail-oauth.md).
+
+La aplicación y `cuelebre` (la línea de órdenes) pueden compartir base de
+datos: una cuenta añadida con `cuelebre login` aparece en la aplicación.
+
+`npm run dev` a solas abre la interfaz en un navegador con datos de ejemplo,
+sin backend.
+
+## Comprobaciones
+
+```sh
+npm run check && npm run build
+cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+## Qué hace hoy
+
+Leer el correo de las cuentas guardadas, buscar, marcar como leído o
+destacado, archivar, mover y enviar a la papelera, con sincronización en
+segundo plano. Redactar y responder aún no están.
+
+Los fallos de la interfaz salen por la terminal con el prefijo `[interfaz]`.
+
+El HTML de un correo no es de fiar: se pinta en un marco aislado, sin scripts
+y sin acceso a la red salvo que el usuario pida cargar las imágenes. Los
+enlaces se abren en el navegador del sistema.

@@ -1,0 +1,304 @@
+/* Escena de la cabecera, momentos del día, grano y permeado.
+   Las variables --k1/--k2 (cielo), --s1…--s7 (capas del paisaje), --sx/--sy (astro), --a1/--a2 (resplandor)
+   y las opacidades (--su, --mo, --st, --fg, --lt, --sh, --ry, --pa) las escribe lib/look.svelte.ts. */
+
+/* Registradas como color para que el paso entre momentos sea una transición y no un salto */
+@property --k1 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #9dbde2;
+}
+@property --k2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #f4e7cc;
+}
+@property --a1 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #f4e3c0;
+}
+@property --a2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #afc8e6;
+}
+
+:root {
+  --pa: 0.5;
+  /* Permeado «amplia» (por defecto) */
+  --pl: 1.1;
+  --pw: 135vw;
+  --ph: 100vh;
+  --bh: 2;
+  transition:
+    --k1 var(--day-t) ease,
+    --k2 var(--day-t) ease,
+    --a1 var(--day-t) ease,
+    --a2 var(--day-t) ease;
+}
+:root[data-reach='contenida'] {
+  --pl: 0.82;
+  --pw: 64vw;
+  --ph: 46vh;
+}
+:root[data-reach='muy'] {
+  --pl: 1.2;
+  --pw: 190vw;
+  --ph: 185vh;
+  --bh: 1.1;
+}
+
+/* Resplandor: dos elipses con origen en la esquina de la escena, detrás de carril, pestañas y huecos */
+.aura {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: calc(var(--pa) * var(--pl));
+  transition: opacity var(--day-t) ease;
+  background:
+    radial-gradient(
+      ellipse 48vw 36vh at 97% 0,
+      color-mix(in srgb, var(--a1) 92%, transparent) 0,
+      color-mix(in srgb, var(--a1) 66%, transparent) 20%,
+      color-mix(in srgb, var(--a1) 40%, transparent) 42%,
+      color-mix(in srgb, var(--a1) 18%, transparent) 64%,
+      color-mix(in srgb, var(--a1) 6%, transparent) 84%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse var(--pw) var(--ph) at 100% 0,
+      color-mix(in srgb, var(--a2) 74%, transparent) 0,
+      color-mix(in srgb, var(--a2) 52%, transparent) 18%,
+      color-mix(in srgb, var(--a2) 32%, transparent) 38%,
+      color-mix(in srgb, var(--a2) 16%, transparent) 58%,
+      color-mix(in srgb, var(--a2) 6%, transparent) 78%,
+      color-mix(in srgb, var(--a2) 1.5%, transparent) 92%,
+      transparent 100%
+    );
+}
+/* Franja de luz a lo largo de la cabecera (no en «contenida») */
+.aura::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 125vw calc(var(--hh) * var(--bh)) at 100% 0,
+    color-mix(in srgb, var(--a1) 55%, transparent) 0,
+    color-mix(in srgb, var(--a1) 38%, transparent) 30%,
+    color-mix(in srgb, var(--a1) 18%, transparent) 60%,
+    color-mix(in srgb, var(--a1) 6%, transparent) 85%,
+    transparent 100%
+  );
+}
+:root[data-reach='contenida'] .aura::before,
+:root[data-scene='none'] .aura {
+  display: none;
+}
+.aura .grain {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: radial-gradient(ellipse var(--pw) var(--ph) at 100% 0, #000, transparent 88%);
+  mask-image: radial-gradient(ellipse var(--pw) var(--ph) at 100% 0, #000, transparent 88%);
+}
+
+/* El dibujo: lienzo más alto que la cabecera (el suelo continúa) y máscara radial que lo funde */
+.scene {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 0;
+  width: calc((var(--hh) + 16px) * 5.34);
+  max-width: 70%;
+  height: calc((var(--hh) + 16px) * 1.74);
+  pointer-events: none;
+  overflow: hidden;
+  -webkit-mask-image: radial-gradient(
+    ellipse 74% 57.5% at 72% 15%,
+    #000 38%,
+    rgba(0, 0, 0, 0.8) 54%,
+    rgba(0, 0, 0, 0.48) 70%,
+    rgba(0, 0, 0, 0.2) 85%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 74% 57.5% at 72% 15%,
+    #000 38%,
+    rgba(0, 0, 0, 0.8) 54%,
+    rgba(0, 0, 0, 0.48) 70%,
+    rgba(0, 0, 0, 0.2) 85%,
+    transparent 100%
+  );
+}
+:root[data-reach='muy'] .scene {
+  -webkit-mask-image: radial-gradient(
+    ellipse 82% 104% at 72% 9%,
+    #000 36%,
+    rgba(0, 0, 0, 0.27) 44%,
+    rgba(0, 0, 0, 0.19) 56%,
+    rgba(0, 0, 0, 0.1) 75%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 82% 104% at 72% 9%,
+    #000 36%,
+    rgba(0, 0, 0, 0.27) 44%,
+    rgba(0, 0, 0, 0.19) 56%,
+    rgba(0, 0, 0, 0.1) 75%,
+    transparent 100%
+  );
+}
+:root[data-scene='none'] .scene {
+  display: none;
+}
+:root[data-theme='dark'] .scene {
+  opacity: 0.88;
+}
+.scene > *,
+.thv > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.scene svg * {
+  transition:
+    fill var(--day-t) ease,
+    stroke var(--day-t) ease,
+    stop-color var(--day-t) ease,
+    opacity var(--day-t) ease,
+    transform var(--day-t) cubic-bezier(0.4, 0, 0.2, 1);
+}
+.scene .fill {
+  transition: background-color var(--day-t) ease;
+}
+
+/* Grano: un mosaico de ruido generado una vez (--grain) */
+.grain {
+  background-image: var(--grain);
+  background-size: var(--gs, 256px) var(--gs, 256px);
+  opacity: 0.2;
+}
+:root[data-grain='nada'] .grain {
+  display: none;
+}
+:root[data-grain='marcado'] .grain {
+  opacity: 0.46;
+}
+
+/* Piezas de las ilustraciones, recoloreadas por variables */
+.sa {
+  stop-color: var(--k1);
+}
+.sb {
+  stop-color: var(--k2);
+}
+.st1 {
+  stop-color: var(--s1);
+}
+.stars {
+  fill: var(--mc, #f1eedc);
+  opacity: var(--st);
+}
+.sun {
+  fill: var(--s6);
+  opacity: var(--su);
+  transform: translate(var(--sx), var(--sy));
+}
+.sun.g {
+  opacity: calc(var(--su) * 0.26);
+}
+.moon {
+  fill: var(--mc, #f1eedc);
+  opacity: var(--mo);
+  transform: translate(640px, 32px) rotate(-18deg);
+}
+.fogb {
+  fill: var(--s1);
+  opacity: calc(var(--fg) * 0.7);
+}
+.lit {
+  fill: var(--lc, #ffd27a);
+  opacity: var(--lt);
+}
+.beam {
+  fill: var(--lc, #ffd27a);
+  opacity: calc(var(--lt) * 0.16);
+}
+.shd {
+  fill: var(--sd);
+  opacity: calc(var(--sh) * 0.45);
+}
+.ray {
+  fill: var(--s6);
+  opacity: calc(var(--ry) * 0.24);
+}
+.glit {
+  transform: translate(var(--sx), 0);
+  opacity: calc(var(--su) * 0.85);
+}
+.glit path {
+  fill: none;
+  stroke: var(--s6);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.f1 {
+  fill: var(--s1);
+}
+.f2 {
+  fill: var(--s2);
+}
+.f3 {
+  fill: var(--s3);
+}
+.f4 {
+  fill: var(--s4);
+}
+.f5 {
+  fill: var(--s5);
+}
+.f6 {
+  fill: var(--s6);
+}
+.k1,
+.k2,
+.k3,
+.k4,
+.k5,
+.k6 {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.k1 {
+  stroke: var(--s1);
+}
+.k2 {
+  stroke: var(--s2);
+}
+.k3 {
+  stroke: var(--s3);
+}
+.k4 {
+  stroke: var(--s4);
+}
+.k5 {
+  stroke: var(--s5);
+}
+.k6 {
+  stroke: var(--s6);
+}
+.sk {
+  stroke: var(--s1);
+  stroke-width: 1.5;
+}
+
+/* «Muy amplia»: la misma luz pintada dentro de los paneles con la geometría de la ventana (fondo fijo) */
+:root[data-reach='muy'] .veiled {
+  background-image: var(--veil, none);
+  background-attachment: fixed;
+}

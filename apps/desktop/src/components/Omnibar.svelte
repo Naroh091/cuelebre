@@ -1,0 +1,222 @@
+<script lang="ts">
+  // Omnibarra: busca mientras escribes (con una espera breve) y enseña los primeros resultados.
+  // Intro lleva todos los resultados a la lista.
+  import { app, threadKey } from '../lib/app.svelte';
+  import { errorText, type Thread } from '../lib/api';
+  import { addrName, relTime } from '../lib/format';
+  import Icon from './Icon.svelte';
+
+  const WAIT = 250;
+  let query = $state('');
+  let results = $state<Thread[]>([]);
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  let open = $state(false);
+  let hi = $state(-1);
+  let input: HTMLInputElement;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let token = 0;
+
+  const q = $derived(query.trim());
+
+  function onInput() {
+    clearTimeout(timer);
+    hi = -1;
+    error = null;
+    if (!q) {
+      open = false;
+      results = [];
+      return;
+    }
+    open = true;
+    busy = true;
+    const mine = ++token;
+    timer = setTimeout(async () => {
+      try {
+        const r = await app.search(q, 8);
+        if (mine === token) results = r;
+      } catch (e) {
+        if (mine === token) error = errorText(e);
+      } finally {
+        if (mine === token) busy = false;
+      }
+    }, WAIT);
+  }
+
+  async function showAll(pick?: Thread) {
+    if (!q) return;
+    open = false;
+    await app.go({ kind: 'search', query: q });
+    const t = pick && app.threads.find((x) => threadKey(x) === threadKey(pick));
+    if (t) void app.open(t);
+    input.blur();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      if (open) open = false;
+      else input.blur();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!results.length) return;
+      e.preventDefault();
+      open = true;
+      hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + results.length + 1) % (results.length + 1);
+      if (hi === results.length) hi = -1;
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      void showAll(results[hi]);
+    }
+  }
+
+  const who = (t: Thread) => t.participants.filter((p) => !app.isSelf(p)).slice(0, 2).map(addrName).join(', ') || 'Tú';
+</script>
+
+<div class="wrap">
+  <div class="search" role="search">
+    <Icon name="search" size={18} />
+    <input
+      bind:this={input}
+      bind:value={query}
+      id="q"
+      type="text"
+      autocomplete="off"
+      spellcheck="false"
+      role="combobox"
+      aria-expanded={open}
+      aria-controls="q-results"
+      aria-autocomplete="list"
+      aria-activedescendant={hi >= 0 ? `q-r${hi}` : undefined}
+      aria-label="Buscar en el correo"
+      placeholder="Busca en tu correo"
+      oninput={onInput}
+      onkeydown={onKey}
+      onfocus={() => (open = !!q)}
+      onblur={() => setTimeout(() => (open = false), 120)}
+    />
+    {#if busy}<Icon name="sync" size={14} spin />{:else}<kbd>/</kbd>{/if}
+  </div>
+  {#if open}
+    <div class="spop" id="q-results" role="listbox" aria-label="Resultados de la búsqueda">
+      {#if error}
+        <p class="msg bad">{error}</p>
+      {:else if !results.length}
+        <p class="msg">{busy ? 'Buscando…' : `Nada coincide con «${q}».`}</p>
+      {:else}
+        {#each results as t, i (threadKey(t))}
+          <button id={`q-r${i}`} class="res" class:hi={hi === i} role="option" aria-selected={hi === i} onmousedown={(e) => e.preventDefault()} onclick={() => showAll(t)}>
+            <span class="s1">{t.subject || '(sin asunto)'}</span>
+            <time>{relTime(t.lastDate)}</time>
+            <span class="s2">{who(t)} · {t.snippet}</span>
+          </button>
+        {/each}
+        <button class="all" onmousedown={(e) => e.preventDefault()} onclick={() => showAll()}>Ver todos los resultados <kbd>Intro</kbd></button>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .wrap {
+    position: relative;
+    width: 100%;
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 38px;
+    padding: 0 12px;
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    color: var(--mut);
+    font-size: 14px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+  /* Con escena, la caja deja pasar un poco de la luz de la cabecera */
+  :global(:root:not([data-reach='contenida']):not([data-scene='none'])) .search {
+    background: color-mix(in srgb, var(--bg2) 82%, transparent);
+  }
+  :global(:root[data-density='compacta']) .search {
+    height: 36px;
+  }
+  .search:focus-within {
+    border-color: var(--acc);
+    box-shadow: 0 0 0 3px var(--acc-soft);
+    background: var(--bg2);
+  }
+  input {
+    flex: 1;
+    border: 0;
+    background: none;
+    outline: 0;
+    min-width: 0;
+    color: var(--ink);
+  }
+  input::placeholder {
+    color: var(--mut);
+  }
+  .spop {
+    position: absolute;
+    top: 44px;
+    left: 0;
+    width: max(100%, 460px);
+    max-height: 70vh;
+    overflow: auto;
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: var(--r3);
+    box-shadow: var(--shadow2);
+    z-index: 40;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .res {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 10px;
+    text-align: left;
+    padding: 7px 9px;
+  }
+  .res:hover,
+  .res.hi {
+    background: var(--acc-soft);
+  }
+  .s1 {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .s2 {
+    grid-column: 1 / -1;
+    color: var(--mut);
+    font-size: 12.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  time {
+    color: var(--mut);
+    font-size: 12px;
+  }
+  .all {
+    text-align: left;
+    padding: 7px 9px;
+    color: var(--acc-text);
+    font-weight: 500;
+  }
+  .all:hover {
+    background: var(--bg1);
+  }
+  .msg {
+    padding: 10px 9px;
+    color: var(--mut);
+  }
+  .msg.bad {
+    color: var(--bad);
+  }
+</style>

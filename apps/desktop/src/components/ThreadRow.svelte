@@ -1,0 +1,234 @@
+<script lang="ts">
+  // Fila plana de una conversación: avatar, participantes, asunto, extracto y marcas.
+  import { app } from '../lib/app.svelte';
+  import type { Thread } from '../lib/api';
+  import { accountColor, addrName, initials, relTime, shortName } from '../lib/format';
+  import Icon from './Icon.svelte';
+
+  let { thread: t, open, cursor, showAccount }: { thread: Thread; open: boolean; cursor: boolean; showAccount: boolean } = $props();
+
+  const others = $derived(t.participants.filter((p) => !app.isSelf(p)));
+  const names = $derived.by(() => {
+    if (!others.length) return 'Tú';
+    if (others.length === 1 && others[0]) return addrName(others[0]);
+    const shown = others.slice(0, 3).map(shortName).join(', ');
+    return others.length > 3 ? `${shown} y ${others.length - 3} más` : shown;
+  });
+  const unread = $derived(t.unreadCount > 0);
+  const flagged = $derived(t.flaggedCount > 0);
+  const account = $derived(app.account(t.accountId));
+  const label = $derived(
+    [names, t.subject || 'sin asunto', unread && 'no leído', flagged && 'destacado', t.attachmentCount > 0 && 'con adjunto', showAccount && account && `cuenta ${account.email}`]
+      .filter(Boolean)
+      .join(', '),
+  );
+
+  function onKey(e: KeyboardEvent) {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      e.stopPropagation();
+      void app.open(t);
+    }
+  }
+</script>
+
+<div
+  class="row"
+  class:unread
+  class:sel={open}
+  class:cur={cursor}
+  role="option"
+  aria-selected={open}
+  aria-label={label}
+  tabindex={cursor || open ? 0 : -1}
+  data-cursor={cursor ? '' : undefined}
+  onclick={() => app.open(t)}
+  onkeydown={onKey}
+  onfocus={() => (app.cursorKey = `${t.accountId}:${t.id}`)}
+>
+  <span class="av" aria-hidden="true">{initials(others[0])}</span>
+  <div class="body">
+    <div class="r1">
+      <span class="from">{#if unread}<i class="ud"></i>{/if}{names}</span>
+      {#if t.messageCount > 1}<span class="cnt" title={`${t.messageCount} mensajes en el hilo`}>{t.messageCount}</span>{/if}
+      <time>{relTime(t.lastDate)}</time>
+    </div>
+    <div class="subj">{t.subject || '(sin asunto)'}</div>
+    <div class="r3">
+      <span class="snip">{t.snippet}</span>
+      <span class="marks">
+        {#if t.attachmentCount > 0}<span title="Con adjunto"><Icon name="clip" size={13} /></span>{/if}
+        {#if showAccount && account}<i class="acc-dot" style:--dot={accountColor(app.accountIndex(t.accountId))} title={`Cuenta ${account.email}`}></i>{/if}
+        <button
+          class="starb"
+          aria-pressed={flagged}
+          aria-label={flagged ? 'Quitar de destacados' : 'Destacar'}
+          title={flagged ? 'Quitar de destacados' : 'Destacar'}
+          tabindex="-1"
+          onclick={(e) => {
+            e.stopPropagation();
+            void app.toggleFlag(t);
+          }}
+        >
+          <Icon name="star" size={14} filled={flagged} />
+        </button>
+      </span>
+    </div>
+  </div>
+</div>
+
+<style>
+  .row {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    gap: 0 10px;
+    align-items: start;
+    padding: 11px 8px 11px 6px;
+    border-radius: 8px;
+    cursor: default;
+    position: relative;
+    outline-offset: -2px;
+  }
+  .row:hover,
+  .row.cur {
+    background: var(--bg3);
+  }
+  .row.sel {
+    background: var(--acc-soft);
+  }
+  /* El cursor del teclado se distingue de la fila abierta con un filete */
+  .row.cur {
+    box-shadow: inset 2px 0 0 var(--acc);
+  }
+  /* Divisor entre filas, alineado con el texto */
+  :global(.row) + .row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 48px;
+    right: 8px;
+    height: 1px;
+    background: var(--line);
+  }
+  .av {
+    margin-top: 3px;
+  }
+  .row.sel .av {
+    background: var(--bg2);
+  }
+  .body {
+    min-width: 0;
+  }
+  .r1 {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .from {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink2);
+  }
+  .ud {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--acc);
+    margin-right: 6px;
+    vertical-align: 1px;
+  }
+  .cnt {
+    font-size: 11.5px;
+    color: var(--mut);
+    background: var(--bg3);
+    border-radius: 999px;
+    padding: 0 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .row.sel .cnt,
+  .row:hover .cnt,
+  .row.cur .cnt {
+    background: var(--bg2);
+  }
+  time {
+    font-size: 12px;
+    color: var(--mut);
+    white-space: nowrap;
+  }
+  .subj {
+    margin-top: 1px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink2);
+  }
+  .unread .from,
+  .unread .subj {
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .r3 {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .snip {
+    flex: 1;
+    min-width: 0;
+    color: var(--mut);
+    font-size: 12.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row.sel .snip,
+  .row.sel time {
+    color: var(--ink2);
+  }
+  .marks {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    flex: none;
+    color: var(--mut);
+  }
+  .marks .acc-dot {
+    width: 7px;
+    height: 7px;
+  }
+  .starb {
+    width: 18px;
+    height: 18px;
+    display: grid;
+    place-items: center;
+    color: var(--mut);
+    border-radius: 5px;
+    opacity: 0;
+  }
+  .row:hover .starb,
+  .row:focus-within .starb,
+  .row.cur .starb,
+  .starb[aria-pressed='true'] {
+    opacity: 1;
+  }
+  .starb[aria-pressed='true'] {
+    color: var(--star);
+  }
+  :global(:root[data-density='compacta']) .row {
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 0 9px;
+    padding: 5px 8px 5px 6px;
+  }
+  :global(:root[data-density='compacta']) .row .av {
+    width: 26px;
+    height: 26px;
+    font-size: 10px;
+  }
+  :global(:root[data-density='compacta'] .row) + .row::before {
+    left: 41px;
+  }
+</style>

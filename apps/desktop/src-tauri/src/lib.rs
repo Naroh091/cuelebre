@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Aplicación de escritorio de Cuelebre.
+//!
+//! Este proceso es el anfitrión del ADR 0002 mientras la ventana está abierta:
+//! es el único que abre la base de datos, mantiene las cuentas sincronizadas y
+//! atiende a la interfaz.
+
+mod commands;
+mod sync;
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use cuelebre_core::Store;
+use tauri::Manager;
+
+/// Estado compartido por las órdenes de la interfaz.
+pub struct AppState {
+    /// Conexión de la interfaz: lecturas y encolado de tareas. Cada cuenta en
+    /// sincronización usa su propia conexión.
+    store: Mutex<Store>,
+    status: sync::StatusBoard,
+    db_path: PathBuf,
+}
+
+/// Dónde está la base de datos: `CUELEBRE_DB` si se indica, o la carpeta de
+/// datos de la aplicación.
+fn database_path(app: &tauri::App) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    if let Some(path) = std::env::var_os("CUELEBRE_DB") {
+        return Ok(PathBuf::from(path));
+    }
+    let dir = app.path().app_data_dir()?;
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir.join("cuelebre.db"))
+}
+
+/// Verdadero si la dirección es de la propia aplicación y no de fuera.
+fn is_app_url(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" | "about" | "data" | "blob" => true,
+        "http" | "https" => matches!(
+            url.host_str(),
+            Some("localhost" | "tauri.localhost" | "127.0.0.1")
+        ),
+        _ => false,
+    }
+}
+
+/// Abre en el navegador del sistema un enlace pulsado en un correo. Solo se
+/// aceptan enlaces web y de correo: nada de ficheros ni de otros programas.
+fn open_external(url: &tauri::Url) {
+    if matches!(url.scheme(), "http" | "https" | "mailto") {
+        cuelebre_sync::account::open_in_browser(url.as_str());
+    }
+}
+
+/// Crea la ventana principal. La ventana nunca sale de la aplicación: lo que
+/// apunte fuera se abre en el navegador del sistema.
+fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
+    tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+        .title("Cuelebre")
+        .inner_size(1440.0, 900.0)
+        .min_inner_size(1100.0, 700.0)
+        .on_new_window(|url, _features| {
+            open_external(&url);
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .on_navigation(|url| {
+            if is_app_url(url) {
+                return true;
+            }
+            open_external(url);
+            false
+        })
+        .build()?;
+    Ok(())
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let path = database_path(app)?;
+            let store = Store::open(&path)?;
+            let accounts = store.accounts()?;
+            let status = sync::StatusBoard::default();
+            for account in accounts {
+                sync::spawn(app.handle().clone(), path.clone(), account, status.clone());
+            }
+            app.manage(AppState {
+                store: Mutex::new(store),
+                status,
+                db_path: path,
+            });
+            open_main_window(app)?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::list_accounts,
+            commands::list_folders,
+            commands::list_threads,
+            commands::get_thread,
+            commands::search_threads,
+            commands::set_mark,
+            commands::trash_messages,
+            commands::move_messages,
+            commands::sync_status,
+            commands::can_add_gmail_account,
+            commands::add_gmail_account,
+            commands::remove_account,
+            commands::report_ui_error,
+        ])
+        .run(tauri::generate_context!())
+        .expect("no se pudo iniciar Cuelebre");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_app_url;
+
+    #[test]
+    fn only_the_app_itself_may_load_in_the_window() {
+        let url = |text: &str| text.parse::<tauri::Url>().unwrap();
+        assert!(is_app_url(&url("tauri://localhost/index.html")));
+        assert!(is_app_url(&url("http://localhost:1420/")));
+        assert!(is_app_url(&url("about:srcdoc")));
+        assert!(!is_app_url(&url("https://example.com/")));
+        assert!(!is_app_url(&url("file:///etc/passwd")));
+        assert!(!is_app_url(&url("mailto:ana@cuelebre.test")));
+    }
+}

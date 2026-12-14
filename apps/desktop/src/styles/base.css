@@ -1,0 +1,280 @@
+/* Base y controles compartidos por toda la interfaz */
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+body {
+  font: 13.5px/1.45 var(--ui);
+  color: var(--ink);
+  background: var(--bg0);
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-density='compacta'] body {
+  font-size: 13px;
+}
+#app {
+  height: 100%;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  border-radius: var(--r1);
+}
+button:disabled {
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+kbd {
+  font: 600 11px var(--ui);
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--bg2);
+  color: var(--ink2);
+  white-space: nowrap;
+}
+code {
+  font:
+    12.5px ui-monospace,
+    'SF Mono',
+    Menlo,
+    Consolas,
+    monospace;
+  background: var(--bg3);
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+/* Botón de icono */
+.ib {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r1);
+  color: var(--ink2);
+  flex: none;
+}
+.ib:hover:not(:disabled) {
+  background: var(--bg3);
+  color: var(--ink);
+}
+.ib[aria-pressed='true'] {
+  background: var(--acc-soft);
+  color: var(--acc-text);
+}
+.ib:disabled {
+  opacity: 0.45;
+}
+
+/* Botón con texto */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--r1);
+  border: 1px solid var(--line);
+  background: var(--bg2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--mut);
+}
+.btn.pri {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: var(--acc-ink);
+  font-weight: 600;
+}
+.btn.pri:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn.sm {
+  padding: 3px 9px;
+  font-size: 12.5px;
+}
+.btn:disabled {
+  opacity: 0.55;
+}
+
+/* Selector segmentado */
+.seg {
+  display: flex;
+  background: var(--bg3);
+  border-radius: 999px;
+  padding: 2px;
+}
+.seg button {
+  flex: 1;
+  padding: 3px 6px;
+  border-radius: 999px;
+  color: var(--ink2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.seg button[aria-pressed='true'] {
+  background: var(--bg2);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+/* Interruptor */
+.sw {
+  display: inline-flex;
+  align-items: center;
+}
+.sw i {
+  width: 26px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--line);
+  position: relative;
+  transition: background 0.15s;
+}
+.sw i::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--bg2);
+  transition: left 0.15s;
+}
+.sw[aria-checked='true'] i {
+  background: var(--acc);
+}
+.sw[aria-checked='true'] i::after {
+  left: 13px;
+}
+
+/* Avatar con iniciales */
+.av {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 600 11.5px var(--ui);
+  background: var(--acc-soft);
+  color: var(--acc-text);
+  flex: none;
+}
+.av.lg {
+  width: 52px;
+  height: 52px;
+  font-size: 18px;
+}
+
+/* Punto de color de cada cuenta */
+.acc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-block;
+  background: var(--dot, var(--acc));
+}
+
+/* Estado vacío */
+.empty {
+  margin: auto;
+  text-align: center;
+  color: var(--mut);
+  padding: 30px;
+  max-width: 340px;
+}
+.empty b {
+  color: var(--ink2);
+}
+
+/* Aviso en línea */
+.note {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--ink2);
+  padding: 6px 10px;
+  border-radius: var(--r1);
+  background: var(--bg1);
+  margin: 8px 0;
+}
+.note.warn {
+  background: var(--gold-bg);
+  color: var(--gold);
+}
+.note .btn {
+  margin-left: auto;
+}
+
+/* Capas flotantes */
+.scrim {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 14, 40, 0.42);
+  z-index: 70;
+  display: grid;
+  place-items: start center;
+  padding-top: 12vh;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

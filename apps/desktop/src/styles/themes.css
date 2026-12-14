@@ -1,0 +1,49 @@
+/* Superficies y tinta en claro y oscuro. El tono, la saturación y el acento (--acc, --acc-ink, --acc-soft,
+   --acc-text, --ac2) los escribe lib/look.svelte.ts según el tema de color elegido; aquí van los valores de
+   Genciana para que la primera pintura ya sea correcta. */
+:root {
+  --h: 230;
+  --s: 24%;
+  --acc: #4a3ad6;
+  --acc-ink: #ffffff;
+  --acc-soft: #e6e3fb;
+  --acc-text: #3f30c4;
+  --ac2: #d9881a;
+
+  --bg0: hsl(var(--h) var(--s) 91%);
+  --bg1: hsl(var(--h) var(--s) 96%);
+  --bg2: #ffffff;
+  --bg3: hsl(var(--h) var(--s) 93%);
+  --ink: hsl(var(--h) 26% 12%);
+  --ink2: hsl(var(--h) 15% 31%);
+  --mut: hsl(var(--h) 11% 39%);
+  --line: hsl(var(--h) var(--s) 85%);
+  --line2: hsl(var(--h) var(--s) 91.5%);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --acc: #a49bff;
+  --acc-ink: #15123a;
+  --acc-soft: #2b2856;
+  --acc-text: #b9b2ff;
+
+  --bg0: hsl(var(--h) var(--s) 7.5%);
+  --bg1: hsl(var(--h) var(--s) 11.5%);
+  --bg2: hsl(var(--h) var(--s) 15%);
+  --bg3: hsl(var(--h) var(--s) 19%);
+  --ink: hsl(var(--h) 20% 94%);
+  --ink2: hsl(var(--h) 14% 82%);
+  --mut: hsl(var(--h) 12% 69%);
+  --line: hsl(var(--h) var(--s) 25%);
+  --line2: hsl(var(--h) var(--s) 19.5%);
+  color-scheme: dark;
+}
+
+/* En «muy amplia» los paneles quedan teñidos: el texto atenuado gana un punto de contraste */
+:root[data-reach='muy'][data-theme='light'] {
+  --mut: hsl(var(--h) 13% 33%);
+}
+:root[data-reach='muy'][data-theme='dark'] {
+  --mut: hsl(var(--h) 12% 76%);
+}

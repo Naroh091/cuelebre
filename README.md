@@ -24,7 +24,7 @@ Cliente de correo de escritorio, rápido y local, con IA opcional y control por 
 | `crates/cuelebre-testkit` | Utilidades para pruebas contra el servidor de correo local |
 | `xtask` | Tareas de desarrollo (`cargo xtask mail ...`) |
 
-La aplicación de escritorio (Tauri 2) se añadirá más adelante. Las decisiones de arquitectura se documentan en `docs/adr/`.
+La aplicación de escritorio (Tauri 2 y Svelte 5) está en `apps/desktop`, fuera del espacio de trabajo de Cargo; su [README](apps/desktop/README.md) explica cómo arrancarla. Las decisiones de arquitectura se documentan en `docs/adr/`.
 
 ## Desarrollo
 

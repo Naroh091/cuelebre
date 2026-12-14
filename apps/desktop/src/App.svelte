@@ -1,0 +1,330 @@
+<script lang="ts">
+  // Armazón de la app: cabecera con escena, carril, espacio de trabajo (lista y lectura), panel derecho y barra de estado.
+  import { app } from './lib/app.svelte';
+  import { look } from './lib/look.svelte';
+  import { ui } from './lib/ui.svelte';
+  import AppearancePanel from './components/AppearancePanel.svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
+  import ConfirmDialog from './components/ConfirmDialog.svelte';
+  import Header from './components/Header.svelte';
+  import Icon from './components/Icon.svelte';
+  import Menu from './components/Menu.svelte';
+  import PersonPanel from './components/PersonPanel.svelte';
+  import Rail from './components/Rail.svelte';
+  import Reader from './components/Reader.svelte';
+  import Scene from './components/Scene.svelte';
+  import StatusBar from './components/StatusBar.svelte';
+  import ThreadList from './components/ThreadList.svelte';
+  import Welcome from './components/Welcome.svelte';
+
+  const LW_KEY = 'cuelebre.lista.ancho';
+  const LW_MIN = 280;
+  const LW_MAX = 560;
+
+  function storedWidth(): number {
+    try {
+      const n = Number(localStorage.getItem(LW_KEY));
+      return n >= LW_MIN && n <= LW_MAX ? n : 352;
+    } catch {
+      return 352;
+    }
+  }
+  let listWidth = $state(storedWidth());
+  let dragging = $state(false);
+  let split = $state<HTMLDivElement>();
+
+  $effect(() => {
+    const stopLook = look.start();
+    let stopApp = () => {};
+    let gone = false;
+    void app.start().then((stop) => (gone ? stop() : (stopApp = stop)));
+    return () => {
+      gone = true;
+      stopLook();
+      stopApp();
+    };
+  });
+
+  function setWidth(px: number) {
+    listWidth = Math.round(Math.min(LW_MAX, Math.max(LW_MIN, px)));
+    try {
+      localStorage.setItem(LW_KEY, String(listWidth));
+    } catch {
+      // Sin almacenamiento, el ancho dura lo que la sesión.
+    }
+  }
+  function onResizeDown(e: PointerEvent) {
+    dragging = true;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+  function onResizeMove(e: PointerEvent) {
+    if (dragging && split) setWidth(e.clientX - split.getBoundingClientRect().left);
+  }
+  function onResizeKey(e: KeyboardEvent) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    e.stopPropagation();
+    setWidth(listWidth + (e.key === 'ArrowLeft' ? -16 : 16));
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      app.paletteOpen = !app.paletteOpen;
+      return;
+    }
+    if (app.paletteOpen || ui.confirm || e.metaKey || e.ctrlKey || e.altKey) return;
+    const el = e.target as HTMLElement;
+    if (el.closest('input, textarea, select, [contenteditable], [role="menu"]')) return;
+
+    if (e.key === 'Escape') {
+      if (ui.closeMenu()) return;
+      if (look.panelOpen) {
+        look.panelOpen = false;
+        document.getElementById('lookbtn')?.focus();
+      } else if (app.openKey) app.closeThread();
+      return;
+    }
+    if (!app.accounts.length) return;
+    if (e.key === '/') {
+      e.preventDefault();
+      document.getElementById('q')?.focus();
+      return;
+    }
+    // Las flechas y el Intro solo mueven la lista si el foco no está en otro control.
+    const free = el === document.body || !!el.closest('[role="listbox"]');
+    const onControl = !!el.closest('button, a');
+    const t = app.activeThread;
+    switch (e.key) {
+      case 'j':
+        app.moveCursor(1);
+        break;
+      case 'k':
+        app.moveCursor(-1);
+        break;
+      case 'ArrowDown':
+      case 'ArrowUp':
+        if (!free) return;
+        app.moveCursor(e.key === 'ArrowDown' ? 1 : -1);
+        break;
+      case 'Enter':
+        if (onControl || !app.cursorThread) return;
+        void app.open(app.cursorThread);
+        break;
+      case 'e':
+        if (t) void app.archive(t);
+        break;
+      case '#':
+        if (t) void app.trash(t);
+        break;
+      case 's':
+        if (t) void app.toggleFlag(t);
+        break;
+      case 'u':
+        if (t) void app.toggleSeen(t);
+        break;
+      case 'v':
+        if (app.openThread) document.getElementById('movebtn')?.click();
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
+</script>
+
+<svelte:window onkeydown={onKey} />
+
+<div class="app">
+  <Scene />
+  <Header />
+
+  {#if !app.ready}
+    <div class="boot" role="status"><Icon name="sync" spin /> Abriendo tu correo…</div>
+  {:else if app.fatal}
+    <div class="boot" role="alert">
+      <p><b>Cuelebre no ha podido arrancar.</b></p>
+      <p>{app.fatal}</p>
+    </div>
+  {:else if !app.accounts.length}
+    <Welcome />
+  {:else}
+    <div class="main">
+      <Rail />
+      <section class="work">
+        <div class="tabs">
+          <div class="tab on veiled"><Icon name="inbox" /><span>{app.title}</span></div>
+          <span class="tabnew" title="Las Views llegarán en una próxima versión"><Icon name="plus" size={14} /> Nueva View <small>Próximamente</small></span>
+        </div>
+        <div class="panel veiled">
+          <div class="split" bind:this={split} style:--lw={`${listWidth}px`}>
+            <ThreadList />
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+            <div
+              class="resz"
+              class:drag={dragging}
+              role="separator"
+              aria-orientation="vertical"
+              aria-valuemin={LW_MIN}
+              aria-valuemax={LW_MAX}
+              aria-valuenow={listWidth}
+              tabindex="0"
+              aria-label="Cambiar el ancho de la lista. Usa las flechas izquierda y derecha."
+              onpointerdown={onResizeDown}
+              onpointermove={onResizeMove}
+              onpointerup={() => (dragging = false)}
+              onpointercancel={() => (dragging = false)}
+              onkeydown={onResizeKey}
+            ></div>
+            <Reader />
+          </div>
+        </div>
+      </section>
+      {#if app.personOpen}<PersonPanel />{/if}
+    </div>
+  {/if}
+
+  <StatusBar />
+</div>
+
+{#if look.panelOpen}<AppearancePanel />{/if}
+{#if app.paletteOpen}<CommandPalette />{/if}
+<Menu />
+<ConfirmDialog />
+{#if app.toast}
+  <div class="toast" class:bad={app.toast.bad} role={app.toast.bad ? 'alert' : 'status'}>{app.toast.text}</div>
+{/if}
+
+<style>
+  .app {
+    position: relative;
+    height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--hh) minmax(0, 1fr) var(--status);
+  }
+  .main {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    padding-right: 8px;
+    gap: 8px;
+  }
+  .work {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .tabs {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 34px;
+    flex: none;
+  }
+  /* Pestaña plana: la activa es la misma superficie que el panel */
+  .tab {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    max-width: 320px;
+    padding: 0 14px 0 12px;
+    border-radius: 10px 10px 0 0;
+    background-color: var(--bg1);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .tab :global(svg) {
+    color: var(--acc);
+  }
+  .tab span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tabnew {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 9px;
+    margin: 0 0 2px 4px;
+    color: var(--ink2);
+    opacity: 0.75;
+    white-space: nowrap;
+  }
+  .tabnew small {
+    font-size: 11.5px;
+  }
+  .panel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+    margin-bottom: 6px;
+    background-color: var(--bg1);
+    border-radius: 0 var(--r3) var(--r3) var(--r3);
+  }
+  .split {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+  .resz {
+    width: 9px;
+    flex: none;
+    cursor: col-resize;
+    position: relative;
+    border-radius: 4px;
+    touch-action: none;
+  }
+  .resz::after {
+    content: '';
+    position: absolute;
+    left: 3px;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: transparent;
+  }
+  .resz:hover::after,
+  .resz:focus-visible::after,
+  .resz.drag::after {
+    background: var(--acc);
+  }
+  .boot {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink2);
+    text-align: center;
+    padding: 24px;
+  }
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 44px;
+    transform: translateX(-50%);
+    max-width: min(560px, 90vw);
+    background: var(--ink);
+    color: var(--bg2);
+    padding: 8px 16px;
+    border-radius: 999px;
+    z-index: 100;
+    box-shadow: var(--shadow2);
+  }
+  .toast.bad {
+    background: var(--bad);
+    border-radius: var(--r3);
+  }
+</style>
