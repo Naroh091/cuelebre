@@ -766,6 +766,27 @@ impl Store {
         Ok(thread_id.is_some())
     }
 
+    /// Marcas guardadas de un mensaje. `None` si no existe.
+    pub fn flags(&self, folder_id: i64, uid: u32) -> Result<Option<MessageFlags>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT seen, flagged, answered, draft, deleted FROM message
+                 WHERE folder_id = ?1 AND uid = ?2",
+                params![folder_id, uid],
+                |row| {
+                    Ok(MessageFlags {
+                        seen: row.get(0)?,
+                        flagged: row.get(1)?,
+                        answered: row.get(2)?,
+                        draft: row.get(3)?,
+                        deleted: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
     /// Borra los mensajes de una carpeta con esos UID (expurgados en el servidor).
     pub fn delete_messages(&mut self, folder_id: i64, uids: &[u32]) -> Result<usize> {
         let tx = self.conn.transaction()?;

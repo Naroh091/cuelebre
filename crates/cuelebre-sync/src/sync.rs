@@ -15,7 +15,7 @@ use cuelebre_core::store::{Folder, RemoteState, StoreError};
 use cuelebre_core::{MessageFlags, Store, mime};
 use futures::TryStreamExt;
 
-use crate::imap::{ImapConfig, ImapError, ImapSession};
+use crate::imap::{ImapConfig, ImapError, ImapSession, uid_set};
 
 /// Tiempo máximo en IDLE antes de repasar todas las carpetas. IDLE solo vigila
 /// una carpeta, así que el resto se entera de sus cambios en este repaso.
@@ -90,34 +90,6 @@ fn flags_of<'a>(flags: impl Iterator<Item = Flag<'a>>) -> MessageFlags {
         }
     }
     out
-}
-
-/// Escribe una lista ordenada de UID como conjunto IMAP: `1:3,7,9:10`.
-fn uid_set(uids: &[u32]) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    let mut iter = uids.iter().copied();
-    let Some(mut start) = iter.next() else {
-        return String::new();
-    };
-    let mut end = start;
-    let mut flush = |start: u32, end: u32| {
-        parts.push(if start == end {
-            start.to_string()
-        } else {
-            format!("{start}:{end}")
-        });
-    };
-    for uid in iter {
-        if uid == end + 1 {
-            end = uid;
-        } else {
-            flush(start, end);
-            start = uid;
-            end = uid;
-        }
-    }
-    flush(start, end);
-    parts.join(",")
 }
 
 /// Iguala la lista local de carpetas con la del servidor.
@@ -396,13 +368,6 @@ async fn watch_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn uid_sets_are_compressed_into_ranges() {
-        assert_eq!(uid_set(&[]), "");
-        assert_eq!(uid_set(&[5]), "5");
-        assert_eq!(uid_set(&[1, 2, 3, 7, 9, 10]), "1:3,7,9:10");
-    }
 
     #[test]
     fn known_flags_are_mapped_and_others_ignored() {

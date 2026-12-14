@@ -381,3 +381,151 @@ async fn a_sent_reply_lands_in_sent_and_joins_its_thread() {
     assert!(last.flags.seen);
     assert_eq!(last.folder_id, sent_folder.id);
 }
+
+/// Marcas de un mensaje según el servidor, vistas desde otra conexión.
+fn server_flags(user: &str, folder: &str, uid: u32) -> String {
+    let mut imap = Imap::login(user).unwrap();
+    imap.command(&format!("EXAMINE \"{folder}\"")).unwrap();
+    imap.command(&format!("UID FETCH {uid} (FLAGS)"))
+        .unwrap()
+        .join("\n")
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn marks_are_applied_locally_and_on_the_server() {
+    use cuelebre_sync::actions::{Mark, set_mark};
+
+    let user = unique_user("marcas");
+    seed(&user);
+    let mut store = store_for(&user);
+    let mut session = ImapSession::connect(&config(&user, Security::Tls))
+        .await
+        .unwrap();
+    sync_session(&mut session, &mut store, &user).await.unwrap();
+    let inbox = store.folder_by_path(&user, "INBOX").unwrap().unwrap();
+
+    set_mark(
+        &mut session,
+        &mut store,
+        &inbox,
+        &[1, 2, 3],
+        Mark::Seen,
+        true,
+    )
+    .await
+    .unwrap();
+    set_mark(&mut session, &mut store, &inbox, &[2], Mark::Flagged, true)
+        .await
+        .unwrap();
+    set_mark(&mut session, &mut store, &inbox, &[3], Mark::Seen, false)
+        .await
+        .unwrap();
+
+    let local = |store: &Store, uid| store.flags(inbox.id, uid).unwrap().unwrap();
+    assert!(local(&store, 1).seen && !local(&store, 1).flagged);
+    assert!(local(&store, 2).seen && local(&store, 2).flagged);
+    assert!(!local(&store, 3).seen);
+    assert!(server_flags(&user, "INBOX", 1).contains("\\Seen"));
+    assert!(server_flags(&user, "INBOX", 2).contains("\\Flagged"));
+    assert!(!server_flags(&user, "INBOX", 3).contains("\\Seen"));
+
+    // Una sincronización posterior no encuentra nada que corregir.
+    let report = sync_session(&mut session, &mut store, &user).await.unwrap();
+    let inbox_report = report
+        .folders
+        .iter()
+        .find(|folder| folder.path == "INBOX")
+        .unwrap();
+    assert_eq!(
+        (
+            inbox_report.added,
+            inbox_report.flags_updated,
+            inbox_report.removed
+        ),
+        (0, 0, 0)
+    );
+    session.logout().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn a_mark_the_server_rejects_is_undone_locally() {
+    use cuelebre_sync::actions::{Mark, set_mark};
+
+    let user = unique_user("deshacer");
+    seed(&user);
+    let mut store = store_for(&user);
+    let mut session = ImapSession::connect(&config(&user, Security::None))
+        .await
+        .unwrap();
+    sync_session(&mut session, &mut store, &user).await.unwrap();
+    let inbox = store.folder_by_path(&user, "INBOX").unwrap().unwrap();
+
+    // La carpeta desaparece del servidor sin que el almacén local lo sepa.
+    let ghost = cuelebre_core::store::Folder {
+        path: "No existe".into(),
+        ..inbox.clone()
+    };
+    let result = set_mark(&mut session, &mut store, &ghost, &[1], Mark::Seen, true).await;
+    assert!(result.is_err());
+    assert!(!store.flags(inbox.id, 1).unwrap().unwrap().seen);
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn moving_and_trashing_messages() {
+    use cuelebre_sync::actions::{TrashOutcome, move_messages, trash};
+
+    let user = unique_user("mover");
+    let seeded = seed(&user) as u64;
+    let mut store = store_for(&user);
+    let mut session = ImapSession::connect(&config(&user, Security::Tls))
+        .await
+        .unwrap();
+    sync_session(&mut session, &mut store, &user).await.unwrap();
+    let folder = |store: &Store, path: &str| store.folder_by_path(&user, path).unwrap().unwrap();
+    let count = |store: &Store, path: &str| store.message_count(folder(store, path).id).unwrap();
+
+    // Mover: sale del origen al instante y llega al destino al sincronizar.
+    let (inbox, archive) = (folder(&store, "INBOX"), folder(&store, "Archive"));
+    move_messages(&mut session, &mut store, &inbox, &[4, 5, 6], &archive)
+        .await
+        .unwrap();
+    assert_eq!(count(&store, "INBOX"), seeded - 3);
+    sync_session(&mut session, &mut store, &user).await.unwrap();
+    assert_eq!(
+        (count(&store, "INBOX"), count(&store, "Archive")),
+        (seeded - 3, 3)
+    );
+    // El hilo sigue entero en su carpeta nueva.
+    let threads = store.threads(&user, Some(archive.id), 10, 0).unwrap();
+    assert_eq!((threads.len(), threads[0].message_count), (1, 3));
+
+    // Papelera: primero se mueve, y desde la papelera se borra del todo.
+    let inbox = folder(&store, "INBOX");
+    let outcome = trash(&mut session, &mut store, &user, &inbox, &[1])
+        .await
+        .unwrap();
+    assert_eq!(outcome, TrashOutcome::Moved);
+    sync_session(&mut session, &mut store, &user).await.unwrap();
+    assert_eq!(
+        (count(&store, "INBOX"), count(&store, "Trash")),
+        (seeded - 4, 1)
+    );
+
+    let trash_folder = folder(&store, "Trash");
+    let uid = store.uids(trash_folder.id).unwrap()[0];
+    let outcome = trash(&mut session, &mut store, &user, &trash_folder, &[uid])
+        .await
+        .unwrap();
+    assert_eq!(outcome, TrashOutcome::Deleted);
+    let report = sync_session(&mut session, &mut store, &user).await.unwrap();
+    session.logout().await.unwrap();
+    assert_eq!(count(&store, "Trash"), 0);
+    assert_eq!(report.added(), 0);
+    assert_eq!(
+        Imap::login(&user).unwrap().message_count("Trash").unwrap(),
+        0
+    );
+}

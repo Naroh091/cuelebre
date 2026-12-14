@@ -222,6 +222,34 @@ fn role_of(path: &str, attributes: &[NameAttribute<'_>]) -> Option<FolderRole> {
     })
 }
 
+/// Escribe una lista ordenada de UID como conjunto IMAP: `1:3,7,9:10`.
+pub(crate) fn uid_set(uids: &[u32]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut iter = uids.iter().copied();
+    let Some(mut start) = iter.next() else {
+        return String::new();
+    };
+    let mut end = start;
+    let mut flush = |start: u32, end: u32| {
+        parts.push(if start == end {
+            start.to_string()
+        } else {
+            format!("{start}:{end}")
+        });
+    };
+    for uid in iter {
+        if uid == end + 1 {
+            end = uid;
+        } else {
+            flush(start, end);
+            start = uid;
+            end = uid;
+        }
+    }
+    flush(start, end);
+    parts.join(",")
+}
+
 /// Por qué terminó una espera con IDLE.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdleOutcome {
@@ -363,6 +391,76 @@ impl ImapSession {
         Ok(self.session.append(folder, flags, None, raw).await?)
     }
 
+    /// Añade o quita una marca (`\\Seen`, `\\Flagged`...) a varios mensajes.
+    pub async fn store_flag(
+        &mut self,
+        folder: &str,
+        uids: &[u32],
+        flag: &str,
+        add: bool,
+    ) -> Result<()> {
+        if uids.is_empty() {
+            return Ok(());
+        }
+        self.session.select(folder).await?;
+        let sign = if add { '+' } else { '-' };
+        let query = format!("{sign}FLAGS.SILENT ({flag})");
+        let _: Vec<_> = self
+            .session
+            .uid_store(uid_set(uids), query)
+            .await?
+            .try_collect()
+            .await?;
+        Ok(())
+    }
+
+    /// Mueve mensajes a otra carpeta. Usa MOVE (RFC 6851) si el servidor lo
+    /// ofrece; si no, copia, marca como borrados y expurga.
+    pub async fn move_messages(
+        &mut self,
+        folder: &str,
+        uids: &[u32],
+        destination: &str,
+    ) -> Result<()> {
+        if uids.is_empty() {
+            return Ok(());
+        }
+        self.session.select(folder).await?;
+        if self.has_capability("MOVE") {
+            self.session.uid_mv(uid_set(uids), destination).await?;
+            return Ok(());
+        }
+        self.session.uid_copy(uid_set(uids), destination).await?;
+        self.expunge_selected(uids).await
+    }
+
+    /// Borra mensajes de forma definitiva.
+    pub async fn delete_messages(&mut self, folder: &str, uids: &[u32]) -> Result<()> {
+        if uids.is_empty() {
+            return Ok(());
+        }
+        self.session.select(folder).await?;
+        self.expunge_selected(uids).await
+    }
+
+    /// Marca como borrados y expurga mensajes de la carpeta ya seleccionada.
+    async fn expunge_selected(&mut self, uids: &[u32]) -> Result<()> {
+        let set = uid_set(uids);
+        let _: Vec<_> = self
+            .session
+            .uid_store(&set, "+FLAGS.SILENT (\\Deleted)")
+            .await?
+            .try_collect()
+            .await?;
+        if self.has_capability("UIDPLUS") {
+            // UID EXPUNGE solo toca estos mensajes, no otros que ya estuvieran marcados.
+            let _: Vec<_> = self.session.uid_expunge(&set).await?.try_collect().await?;
+        } else {
+            let _: Vec<_> = self.session.expunge().await?.try_collect().await?;
+        }
+        Ok(())
+    }
+
     /// Cierra la sesión de forma ordenada.
     pub async fn logout(mut self) -> Result<()> {
         Ok(self.session.logout().await?)
@@ -428,6 +526,13 @@ mod tests {
             Some(FolderRole::Important)
         );
         assert_eq!(role_of("Proyectos", &[NameAttribute::Marked]), None);
+    }
+
+    #[test]
+    fn uid_sets_are_compressed_into_ranges() {
+        assert_eq!(uid_set(&[]), "");
+        assert_eq!(uid_set(&[5]), "5");
+        assert_eq!(uid_set(&[1, 2, 3, 7, 9, 10]), "1:3,7,9:10");
     }
 
     #[test]
