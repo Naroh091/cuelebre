@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuelebre · Opciones de interfaz</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f3ec; --surface: #fffdf8; --text: #22261f; --muted: #5d6357;
+    --line: #dcd6c8; --accent: #2f5d46;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171b18; --surface: #1f2521; --text: #e8e6de; --muted: #a3a99c; --line: #333b35; --accent: #8fc5a4; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: 56px 24px 80px; }
+  h1 { font: 600 2.1rem/1.2 "Iowan Old Style", Palatino, Georgia, serif; margin: 0 0 8px; }
+  h2 { font: 600 1.35rem/1.25 "Iowan Old Style", Palatino, Georgia, serif; margin: 0 0 6px; }
+  p { margin: 0 0 12px; }
+  .lead { color: var(--muted); max-width: 62ch; margin-bottom: 36px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    padding: 22px; display: flex; flex-direction: column;
+  }
+  .tag { font-size: .8rem; color: var(--muted); margin-bottom: 10px; }
+  .card ul { margin: 4px 0 18px; padding-left: 20px; color: var(--muted); }
+  .card li { margin-bottom: 4px; }
+  .card strong { color: var(--text); font-weight: 600; }
+  a.open {
+    margin-top: auto; align-self: flex-start; text-decoration: none; font-weight: 600;
+    color: var(--surface); background: var(--accent); padding: 9px 16px; border-radius: 8px;
+  }
+  a.open:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; background: var(--surface);
+          border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-weight: 600; }
+  thead th { color: var(--muted); font-size: .85rem; }
+  section { margin-top: 48px; }
+  .note { color: var(--muted); font-size: .92rem; max-width: 70ch; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cuelebre · Opciones de interfaz</h1>
+  <p class="lead">Tres maquetas para decidir la dirección del diseño (COE-22). Las tres muestran las mismas
+  funciones con los mismos datos de ejemplo; lo que cambia es cómo se organiza la pantalla y a quién favorece cada una.</p>
+
+  <div class="grid">
+    <article class="card">
+      <div class="tag">Opción A · la conservadora</div>
+      <h2>Tres paneles</h2>
+      <p>Barra lateral, lista de conversaciones y lectura, como en cualquier cliente de correo, con un carril derecho plegable para la IA y la ficha de la persona.</p>
+      <ul>
+        <li><strong>Favorece:</strong> a quien viene de otro cliente y quiere ver mucho correo a la vez.</li>
+        <li><strong>Sacrifica:</strong> protagonismo de la IA y de las Views, que quedan en un lateral.</li>
+      </ul>
+      <a class="open" href="a-tres-paneles.html">Abrir la opción A</a>
+    </article>
+
+    <article class="card">
+      <div class="tag">Opción B · la tranquila</div>
+      <h2>Foco</h2>
+      <p>Una sola columna con el correo ya agrupado por prioridad. Cada conversación se abre a pantalla casi completa y casi todo se hace con el teclado.</p>
+      <ul>
+        <li><strong>Favorece:</strong> a quien quiere vaciar la bandeja deprisa y sin distracciones.</li>
+        <li><strong>Sacrifica:</strong> densidad, y ver la lista y el mensaje al mismo tiempo.</li>
+      </ul>
+      <a class="open" href="b-foco.html">Abrir la opción B</a>
+    </article>
+
+    <article class="card">
+      <div class="tag">Opción C · la ambiciosa</div>
+      <h2>Espacio de trabajo</h2>
+      <p>Pestañas con la bandeja y las Views al mismo nivel, incluido un tablero de tareas, y un asistente lateral con el que se conversa y que muestra lo que hacen los agentes.</p>
+      <ul>
+        <li><strong>Favorece:</strong> a quien organiza su trabajo desde el correo y usa agentes.</li>
+        <li><strong>Sacrifica:</strong> sencillez; pide pantalla ancha.</li>
+      </ul>
+      <a class="open" href="c-espacio-de-trabajo.html">Abrir la opción C</a>
+    </article>
+  </div>
+
+  <section>
+    <h2>Comparación rápida</h2>
+    <table>
+      <thead><tr><th></th><th>A · Tres paneles</th><th>B · Foco</th><th>C · Espacio de trabajo</th></tr></thead>
+      <tbody>
+        <tr><th>Curva de aprendizaje</th><td>Ninguna</td><td>Media: hay que aprender atajos</td><td>Alta: muchas piezas</td></tr>
+        <tr><th>Correo visible a la vez</th><td>Mucho</td><td>Poco</td><td>Medio</td></tr>
+        <tr><th>Dónde vive la IA</th><td>Carril derecho plegable</td><td>En el orden de la bandeja y sobre cada hilo</td><td>Asistente lateral permanente</td></tr>
+        <tr><th>Peso de las Views</th><td>Una sección más</td><td>Una sección más</td><td>Pestañas de primer nivel</td></tr>
+        <tr><th>Pantalla pequeña</th><td>Bien</td><td>Muy bien</td><td>Justa</td></tr>
+        <tr><th>Coste de construirla</th><td>El menor</td><td>Medio</td><td>El mayor</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Qué probar en cada una</h2>
+    <p class="note">Selecciona conversaciones, abre el hilo «Fecha de lanzamiento», redacta un mensaje, abre la paleta
+    de órdenes con Ctrl o Cmd + K, cambia entre tema claro y oscuro y visita las secciones de Views, contactos,
+    actividad de agentes y ajustes de IA. Cada maqueta tiene un botón «Acerca de esta propuesta» con su razonamiento.</p>
+    <p class="note">Son maquetas: los datos son inventados, la IA y la búsqueda devuelven respuestas preparadas y nada
+    se conecta a ningún servidor. No son excluyentes: se puede elegir una como base y tomar ideas de las otras.</p>
+  </section>
+</main>
+</body>
+</html>
