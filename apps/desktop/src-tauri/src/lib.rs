@@ -109,6 +109,7 @@ pub fn run() {
             commands::add_gmail_account,
             commands::remove_account,
             commands::report_ui_error,
+            commands::send_message,
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar Cuelebre");

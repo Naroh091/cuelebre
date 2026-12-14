@@ -6,7 +6,7 @@
 
 use cuelebre_core::store::{Folder, MessageDetail, ThreadSummary};
 use cuelebre_core::{Address, FolderRole, Mark, MessageFlags, Store, TaskKind};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::AppState;
@@ -87,6 +87,7 @@ pub struct MessageView {
     from: Vec<Address>,
     to: Vec<Address>,
     cc: Vec<Address>,
+    reply_to: Vec<Address>,
     flags: MessageFlags,
     attachments: Vec<AttachmentView>,
     text: Option<String>,
@@ -150,6 +151,7 @@ fn message_view(detail: MessageDetail) -> MessageView {
         from: detail.summary.from,
         to: detail.to,
         cc: detail.cc,
+        reply_to: detail.reply_to,
         flags: detail.summary.flags,
         attachments: detail
             .attachments
@@ -388,4 +390,167 @@ pub fn report_ui_error(message: String) {
         .take(2000)
         .collect();
     eprintln!("[interfaz] {line}");
+}
+
+/// Un mensaje escrito en la interfaz, listo para enviar.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Draft {
+    account_id: String,
+    to: Vec<Address>,
+    #[serde(default)]
+    cc: Vec<Address>,
+    #[serde(default)]
+    bcc: Vec<Address>,
+    subject: String,
+    text: String,
+    /// Mensaje al que se responde, si es una respuesta.
+    reply_to_message_id: Option<i64>,
+}
+
+/// Qué pasó con un envío que sí salió.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendReport {
+    /// Aviso para el usuario: el mensaje se envió, pero algo secundario falló.
+    warning: Option<String>,
+}
+
+/// Verdadero si el texto tiene forma de dirección de correo. No es una
+/// validación completa: evita los envíos que el servidor rechazaría seguro.
+fn looks_like_email(text: &str) -> bool {
+    match text.split_once('@') {
+        Some((user, domain)) => {
+            !user.is_empty()
+                && domain.contains('.')
+                && !domain.starts_with('.')
+                && !domain.ends_with('.')
+                && !text
+                    .contains(|c: char| c.is_whitespace() || c.is_control() || "<>,;".contains(c))
+        }
+        None => false,
+    }
+}
+
+/// Envía un mensaje y guarda su copia en «Enviados».
+///
+/// Si el envío falla no se ha enviado nada y se devuelve el motivo. Si el
+/// envío sale pero la copia no se puede guardar, se avisa sin dar error.
+#[tauri::command]
+pub async fn send_message(state: State<'_, AppState>, draft: Draft) -> CommandResult<SendReport> {
+    use cuelebre_sync::account::{AccountSettings, Keychain, credentials};
+    use cuelebre_sync::imap::ImapSession;
+    use cuelebre_sync::smtp::{OutgoingMessage, send};
+
+    let recipients = draft.to.iter().chain(&draft.cc).chain(&draft.bcc);
+    if let Some(bad) = recipients
+        .clone()
+        .find(|address| !looks_like_email(&address.email))
+    {
+        return Err(format!(
+            "«{}» no es una dirección de correo válida",
+            bad.email
+        ));
+    }
+    if recipients.count() == 0 {
+        return Err("el mensaje no tiene destinatarios".into());
+    }
+
+    // Todo lo que sale de la base de datos se lee antes de esperar a la red.
+    let (account, reply, sent_folder) = with_store(&state, |store| {
+        let account = store.account(&draft.account_id)?;
+        let reply = match draft.reply_to_message_id {
+            Some(id) => store.reply_context(id)?,
+            None => None,
+        };
+        let sent_folder = store
+            .folders(&draft.account_id)?
+            .into_iter()
+            .find(|folder| folder.role == Some(FolderRole::Sent))
+            .map(|folder| folder.path);
+        Ok((account, reply, sent_folder))
+    })?;
+    let account = account.ok_or("la cuenta ya no existe")?;
+    // Una respuesta solo puede referirse a un mensaje de la misma cuenta.
+    let reply = reply.filter(|context| context.account_id == account.id);
+
+    let settings = AccountSettings::from_json(&account.settings).map_err(text)?;
+    let client = crate::sync::google_client();
+    let auth = credentials(
+        &account.id,
+        &account.email,
+        &settings,
+        &Keychain,
+        client.as_ref(),
+    )
+    .await
+    .map_err(text)?;
+
+    let message = OutgoingMessage {
+        from: Some(Address {
+            name: Some(account.display_name.clone())
+                .filter(|name| !name.is_empty() && *name != account.email),
+            email: account.email.clone(),
+        }),
+        to: draft.to,
+        cc: draft.cc,
+        bcc: draft.bcc,
+        subject: draft.subject,
+        text: draft.text,
+        in_reply_to: reply
+            .as_ref()
+            .and_then(|context| context.message_id.clone()),
+        references: reply.map(|context| context.references).unwrap_or_default(),
+        ..OutgoingMessage::default()
+    };
+    let sent = send(&settings.smtp_config(auth.clone()), &message)
+        .await
+        .map_err(|error| format!("no se pudo enviar: {error}"))?;
+
+    // Gmail guarda él solo la copia de lo que se envía por su SMTP.
+    let mut warning = None;
+    if account.provider != "gmail" {
+        let saved = match sent_folder {
+            Some(folder) => async {
+                let mut session = ImapSession::connect(&settings.imap_config(auth)).await?;
+                session.append(&folder, &sent.raw, true).await?;
+                session.logout().await
+            }
+            .await
+            .map_err(text),
+            None => Err("la cuenta no tiene carpeta de enviados".to_owned()),
+        };
+        if let Err(error) = saved {
+            warning = Some(format!(
+                "El mensaje se envió, pero no se pudo guardar la copia en «Enviados»: {error}"
+            ));
+        }
+    }
+    state.status.wake(&account.id);
+    Ok(SendReport { warning })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::looks_like_email;
+
+    #[test]
+    fn obviously_wrong_addresses_are_refused() {
+        assert!(looks_like_email("ana@cuelebre.test"));
+        assert!(looks_like_email("ana.perez+x@correo.example.org"));
+        for bad in [
+            "",
+            "ana",
+            "@x.test",
+            "ana@",
+            "ana@local",
+            "ana @x.test",
+            "ana@x.test, otro@x.test",
+            "ana@x.test\r\nBcc: z@x.test",
+            "<ana@x.test>",
+            "ana@.test",
+        ] {
+            assert!(!looks_like_email(bad), "{bad:?}");
+        }
+    }
 }

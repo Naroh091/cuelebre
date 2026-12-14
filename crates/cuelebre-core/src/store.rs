@@ -249,9 +249,23 @@ pub struct MessageDetail {
     pub summary: MessageSummary,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
+    /// A quién pidió el remitente que se responda; vacío si no lo indicó.
+    pub reply_to: Vec<Address>,
     pub attachments: Vec<StoredAttachment>,
     pub text: Option<String>,
     pub html: Option<String>,
+}
+
+/// Lo que hace falta de un mensaje para responderlo dentro de su hilo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplyContext {
+    pub account_id: String,
+    /// `Message-ID` del mensaje, sin `<` ni `>`. Falta en mensajes mal formados.
+    pub message_id: Option<String>,
+    /// Cadena de referencias para la respuesta: las del mensaje y, al final, él mismo.
+    pub references: Vec<String>,
+    /// A quién pidió el remitente que se responda; vacío si no lo indicó.
+    pub reply_to: Vec<Address>,
 }
 
 const SUMMARY_COLUMNS: &str = "m.id, m.folder_id, m.uid, m.stable_id, m.subject, m.snippet, \
@@ -1032,10 +1046,10 @@ impl Store {
         }
         let mut details = Vec::with_capacity(chosen.len());
         for summary in chosen {
-            let (to_json, cc_json): (String, String) = self.conn.query_row(
-                "SELECT to_json, cc_json FROM message WHERE id = ?1",
+            let (to_json, cc_json, reply_to_json): (String, String, String) = self.conn.query_row(
+                "SELECT to_json, cc_json, reply_to_json FROM message WHERE id = ?1",
                 [summary.id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )?;
             let mut statement = self.conn.prepare(
                 "SELECT filename, content_type, size, inline FROM attachment
@@ -1055,6 +1069,7 @@ impl Store {
             details.push(MessageDetail {
                 to: serde_json::from_str(&to_json).unwrap_or_default(),
                 cc: serde_json::from_str(&cc_json).unwrap_or_default(),
+                reply_to: serde_json::from_str(&reply_to_json).unwrap_or_default(),
                 attachments,
                 text,
                 html,
@@ -1062,6 +1077,45 @@ impl Store {
             });
         }
         Ok(details)
+    }
+
+    /// Datos para responder a un mensaje, o `None` si ya no existe.
+    pub fn reply_context(&self, message_pk: i64) -> Result<Option<ReplyContext>> {
+        let found = self
+            .conn
+            .query_row(
+                "SELECT account_id, message_id, reply_to_json FROM message WHERE id = ?1",
+                [message_pk],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((account_id, message_id, reply_to)) = found else {
+            return Ok(None);
+        };
+        let mut references: Vec<String> = self
+            .conn
+            .prepare(
+                "SELECT referenced FROM message_reference WHERE message_pk = ?1 ORDER BY position",
+            )?
+            .query_map([message_pk], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if let Some(id) = &message_id
+            && !references.contains(id)
+        {
+            references.push(id.clone());
+        }
+        Ok(Some(ReplyContext {
+            account_id,
+            message_id,
+            references,
+            reply_to: serde_json::from_str(&reply_to).unwrap_or_default(),
+        }))
     }
 
     /// Quienes han escrito en un hilo, sin repetir, por orden de aparición.
@@ -1428,6 +1482,22 @@ mod tests {
             )
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn reply_context_extends_the_reference_chain() {
+        let (mut store, inbox) = store_with_inbox();
+        let date = "Mon, 1 Jun 2026 10:00:00 +0000";
+        let parsed = raw_message("c@x", "Re: Plan", date, &["a@x", "b@x"]);
+        let id = store
+            .upsert_message(ACCOUNT, inbox, &remote(1), &parsed, true)
+            .unwrap();
+        let context = store.reply_context(id).unwrap().unwrap();
+        assert_eq!(context.account_id, ACCOUNT);
+        assert_eq!(context.message_id.as_deref(), Some("c@x"));
+        assert_eq!(context.references, ["a@x", "b@x", "c@x"]);
+        assert!(context.reply_to.is_empty());
+        assert_eq!(store.reply_context(id + 100).unwrap(), None);
     }
 
     fn raw_message(id: &str, subject: &str, date: &str, references: &[&str]) -> ParsedMessage {
