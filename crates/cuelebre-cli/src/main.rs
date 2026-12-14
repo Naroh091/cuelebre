@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 
 use cuelebre_core::Store;
 use cuelebre_sync::account::{
-    AccountSettings, AuthMethod, Keychain, SecretStore, Server, credentials, oauth_provider,
+    AccountSettings, AuthMethod, Keychain, SecretStore, Server, credentials,
 };
 use cuelebre_sync::imap::{Auth, ImapConfig, ImapError, Security};
-use cuelebre_sync::oauth::{self, OAuthClient};
+use cuelebre_sync::oauth::OAuthClient;
 use cuelebre_sync::sync::{AccountReport, SyncError, SyncOptions, WatchEvent};
 
 const USAGE: &str = "\
@@ -43,8 +43,6 @@ Sin cuenta guardada, para pruebas:
   La contraseña se lee de CUELEBRE_PASSWORD.
 ";
 
-/// Mensajes por carpeta que trae una cuenta de Gmail recién añadida.
-const GMAIL_DEFAULT_LIMIT: u32 = 500;
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
@@ -108,47 +106,24 @@ fn google_client() -> AnyResult<OAuthClient> {
     })
 }
 
-/// Abre una dirección en el navegador del sistema. Si no puede, no pasa nada:
-/// la dirección ya se ha mostrado para copiarla a mano.
-fn open_in_browser(url: &str) {
-    let mut command = if cfg!(target_os = "macos") {
-        std::process::Command::new("open")
-    } else if cfg!(target_os = "windows") {
-        let mut command = std::process::Command::new("rundll32");
-        command.arg("url.dll,FileProtocolHandler");
-        command
-    } else {
-        std::process::Command::new("xdg-open")
-    };
-    let _ = command
-        .arg(url)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-}
-
 async fn login_gmail(args: &[String]) -> AnyResult<()> {
     let [db, rest @ ..] = args else {
         return Err(USAGE.into());
     };
     let client = google_client()?;
-    let provider = oauth_provider("google")?;
-    let pending = oauth::start_login(&provider, &client, rest.first().map(String::as_str)).await?;
-    println!("Abre esta dirección en tu navegador para iniciar sesión con Google:\n");
-    println!("{}\n", pending.url);
-    println!("Esperando a que termines en el navegador…");
-    open_in_browser(&pending.url);
-    let tokens = pending.finish(&provider, &client, LOGIN_TIMEOUT).await?;
-    let refresh_token = tokens
-        .refresh_token
-        .ok_or("Google no entregó un testigo de renovación; repite el inicio de sesión")?;
-    let email = oauth::fetch_email(&provider, &tokens.access_token).await?;
-
-    let settings = AccountSettings {
-        max_messages_per_folder: Some(GMAIL_DEFAULT_LIMIT),
-        ..AccountSettings::gmail()
-    };
-    Keychain.set(&email, &refresh_token)?;
+    let (email, settings) = cuelebre_sync::account::login_gmail(
+        &client,
+        rest.first().map(String::as_str),
+        &Keychain,
+        LOGIN_TIMEOUT,
+        |url| {
+            println!("Abre esta dirección en tu navegador para iniciar sesión con Google:\n");
+            println!("{url}\n");
+            println!("Esperando a que termines en el navegador…");
+            cuelebre_sync::account::open_in_browser(url);
+        },
+    )
+    .await?;
     let store = Store::open(db)?;
     store.upsert_account(&email, &email, "")?;
     store.set_account_settings(&email, "gmail", &settings.to_json()?)?;

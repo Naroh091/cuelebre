@@ -234,6 +234,26 @@ pub struct MessageSummary {
     pub has_body: bool,
 }
 
+/// Un adjunto tal como se guarda: solo sus datos, no su contenido.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredAttachment {
+    pub filename: Option<String>,
+    pub content_type: String,
+    pub size: u64,
+    pub inline: bool,
+}
+
+/// Un mensaje completo para leerlo: resumen, destinatarios, adjuntos y cuerpo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageDetail {
+    pub summary: MessageSummary,
+    pub to: Vec<Address>,
+    pub cc: Vec<Address>,
+    pub attachments: Vec<StoredAttachment>,
+    pub text: Option<String>,
+    pub html: Option<String>,
+}
+
 const SUMMARY_COLUMNS: &str = "m.id, m.folder_id, m.uid, m.stable_id, m.subject, m.snippet, \
      m.date, m.from_json, m.seen, m.flagged, m.answered, m.draft, m.deleted, \
      m.has_attachments, m.has_body";
@@ -989,6 +1009,138 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Mensajes de un hilo listos para leer, del más antiguo al más reciente.
+    ///
+    /// Un mensaje que está en varias carpetas aparece una sola vez. Se elige
+    /// la copia de `prefer_folder` si la hay, para que las acciones del usuario
+    /// se apliquen en la carpeta que está mirando.
+    pub fn thread_details(
+        &self,
+        thread_id: i64,
+        prefer_folder: Option<i64>,
+    ) -> Result<Vec<MessageDetail>> {
+        let mut chosen: Vec<MessageSummary> = Vec::new();
+        for message in self.thread_messages(thread_id)? {
+            match chosen
+                .iter_mut()
+                .find(|other| other.stable_id == message.stable_id)
+            {
+                Some(other) if Some(message.folder_id) == prefer_folder => *other = message,
+                Some(_) => {}
+                None => chosen.push(message),
+            }
+        }
+        let mut details = Vec::with_capacity(chosen.len());
+        for summary in chosen {
+            let (to_json, cc_json): (String, String) = self.conn.query_row(
+                "SELECT to_json, cc_json FROM message WHERE id = ?1",
+                [summary.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            let mut statement = self.conn.prepare(
+                "SELECT filename, content_type, size, inline FROM attachment
+                 WHERE message_pk = ?1 ORDER BY part_index",
+            )?;
+            let attachments = statement
+                .query_map([summary.id], |row| {
+                    Ok(StoredAttachment {
+                        filename: row.get(0)?,
+                        content_type: row.get(1)?,
+                        size: row.get::<_, i64>(2)? as u64,
+                        inline: row.get(3)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            let (text, html) = self.body(summary.id)?.unwrap_or_default();
+            details.push(MessageDetail {
+                to: serde_json::from_str(&to_json).unwrap_or_default(),
+                cc: serde_json::from_str(&cc_json).unwrap_or_default(),
+                attachments,
+                text,
+                html,
+                summary,
+            });
+        }
+        Ok(details)
+    }
+
+    /// Quienes han escrito en un hilo, sin repetir, por orden de aparición.
+    pub fn thread_participants(&self, thread_id: i64) -> Result<Vec<Address>> {
+        let mut statement = self.conn.prepare(
+            "SELECT from_json FROM message WHERE thread_id = ?1
+             ORDER BY coalesce(date, internal_date), id",
+        )?;
+        let rows = statement.query_map([thread_id], |row| row.get::<_, String>(0))?;
+        let mut participants: Vec<Address> = Vec::new();
+        for row in rows {
+            let senders: Vec<Address> = serde_json::from_str(&row?).unwrap_or_default();
+            for sender in senders {
+                if !participants
+                    .iter()
+                    .any(|known| known.email.eq_ignore_ascii_case(&sender.email))
+                {
+                    participants.push(sender);
+                }
+            }
+        }
+        Ok(participants)
+    }
+
+    /// Mensajes de una carpeta: `(total, sin leer)`.
+    pub fn folder_counts(&self, folder_id: i64) -> Result<(u64, u64)> {
+        Ok(self.conn.query_row(
+            "SELECT count(*), coalesce(sum(seen = 0), 0) FROM message WHERE folder_id = ?1",
+            [folder_id],
+            |row| Ok((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64)),
+        )?)
+    }
+
+    /// Hilos con algún mensaje que coincide con la búsqueda, del más
+    /// relevante al menos relevante.
+    pub fn search_threads(
+        &self,
+        account_id: &str,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<ThreadSummary>> {
+        let query = fts_query(query);
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        // bm25 no puede usarse dentro de una agregación, así que los hilos
+        // repetidos se descartan aquí. Se piden más filas de las necesarias
+        // porque varios mensajes pueden ser del mismo hilo.
+        let mut statement = self.conn.prepare(
+            "SELECT m.thread_id FROM message_fts JOIN message m ON m.id = message_fts.rowid
+             WHERE message_fts MATCH ?1 AND m.account_id = ?2 AND m.thread_id IS NOT NULL
+             ORDER BY bm25(message_fts, 5.0, 3.0, 1.0, 1.0) LIMIT ?3",
+        )?;
+        let rows = statement
+            .query_map(params![query, account_id, limit.saturating_mul(8)], |row| {
+                row.get::<_, i64>(0)
+            })?;
+        let mut ids: Vec<i64> = Vec::new();
+        for id in rows {
+            let id = id?;
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        let mut threads = Vec::new();
+        for id in ids.into_iter().take(limit as usize) {
+            let thread = self
+                .conn
+                .query_row(
+                    &format!("SELECT {THREAD_COLUMNS} FROM thread t WHERE t.id = ?1"),
+                    [id],
+                    thread_from_row,
+                )
+                .optional()?;
+            threads.extend(thread);
+        }
+        Ok(threads)
+    }
+
     /// Cuerpo guardado de un mensaje: `(texto, html)`. `None` si aún no se ha descargado.
     pub fn body(&self, message_pk: i64) -> Result<Option<(Option<String>, Option<String>)>> {
         Ok(self
@@ -1510,5 +1662,79 @@ mod tests {
         );
         assert_eq!(store.accounts().unwrap(), vec![account]);
         assert!(store.account("otra").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_thread_is_read_once_per_message_with_recipients_and_body() {
+        let (mut store, inbox) = store_with_inbox();
+        let archive = store
+            .upsert_folder(
+                ACCOUNT,
+                "Archive",
+                Some("/"),
+                Some(FolderRole::Archive),
+                true,
+            )
+            .unwrap();
+        let first = fixture("04-hilo-1.eml");
+        let second = fixture("05-hilo-2.eml");
+        store
+            .upsert_message(ACCOUNT, inbox, &remote(1), &first, true)
+            .unwrap();
+        store
+            .upsert_message(ACCOUNT, inbox, &remote(2), &second, true)
+            .unwrap();
+        // El primer mensaje también está archivado: es el mismo, no otro.
+        store
+            .upsert_message(ACCOUNT, archive, &remote(7), &first, true)
+            .unwrap();
+
+        let thread = store.threads(ACCOUNT, None, 10, 0).unwrap().remove(0);
+        let details = store.thread_details(thread.id, None).unwrap();
+        assert_eq!(details.len(), 2);
+        assert!(!details[0].to.is_empty());
+        assert!(
+            details[0]
+                .text
+                .as_deref()
+                .is_some_and(|text| !text.is_empty())
+        );
+        assert_eq!(details[0].summary.folder_id, inbox);
+
+        let details = store.thread_details(thread.id, Some(archive)).unwrap();
+        assert_eq!(
+            (details[0].summary.folder_id, details[0].summary.uid),
+            (archive, 7)
+        );
+        assert_eq!(details[1].summary.folder_id, inbox);
+
+        let participants = store.thread_participants(thread.id).unwrap();
+        assert_eq!(participants.len(), 2);
+        assert_eq!(store.folder_counts(inbox).unwrap(), (2, 2));
+        assert_eq!(store.folder_counts(archive).unwrap(), (1, 1));
+    }
+
+    #[test]
+    fn searching_returns_each_matching_thread_once() {
+        let (mut store, inbox) = store_with_inbox();
+        for (uid, name) in [
+            (1, "04-hilo-1.eml"),
+            (2, "05-hilo-2.eml"),
+            (3, "01-texto-plano.eml"),
+        ] {
+            store
+                .upsert_message(ACCOUNT, inbox, &remote(uid), &fixture(name), true)
+                .unwrap();
+        }
+        let subject = store.threads(ACCOUNT, None, 10, 0).unwrap();
+        let thread = subject
+            .iter()
+            .find(|thread| thread.message_count == 2)
+            .unwrap();
+        let word = thread.subject.split_whitespace().last().unwrap();
+        let found = store.search_threads(ACCOUNT, word, 10).unwrap();
+        assert_eq!(found.iter().filter(|hit| hit.id == thread.id).count(), 1);
+        assert!(store.search_threads(ACCOUNT, "", 10).unwrap().is_empty());
+        assert!(store.search_threads("otra", word, 10).unwrap().is_empty());
     }
 }

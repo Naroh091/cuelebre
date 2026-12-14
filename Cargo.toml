@@ -8,6 +8,8 @@ members = [
     "crates/cuelebre-testkit",
     "xtask",
 ]
+# La aplicación de escritorio se compila aparte (ver apps/desktop/src-tauri/Cargo.toml).
+exclude = ["apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.0.1"

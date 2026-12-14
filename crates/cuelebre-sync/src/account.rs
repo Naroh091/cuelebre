@@ -200,6 +200,57 @@ impl SecretStore for MemorySecrets {
     }
 }
 
+/// Mensajes por carpeta que trae una cuenta de Gmail recién añadida, para que
+/// la primera sincronización no descargue años de correo.
+pub const GMAIL_DEFAULT_LIMIT: u32 = 500;
+
+/// Abre una dirección en el navegador del sistema. Si no puede, no hace nada:
+/// quien llama debe mostrar también la dirección para copiarla a mano.
+pub fn open_in_browser(url: &str) {
+    let mut command = if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else if cfg!(target_os = "windows") {
+        let mut command = std::process::Command::new("rundll32");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    let _ = command
+        .arg(url)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}
+
+/// Inicia sesión en una cuenta de Gmail y guarda su testigo de renovación.
+///
+/// `on_url` recibe la dirección que hay que abrir en el navegador. Devuelve la
+/// dirección de correo de la cuenta y sus ajustes; guardarlos en la base de
+/// datos queda para quien llama.
+pub async fn login_gmail(
+    client: &OAuthClient,
+    login_hint: Option<&str>,
+    secrets: &impl SecretStore,
+    timeout: std::time::Duration,
+    on_url: impl FnOnce(&str),
+) -> Result<(String, AccountSettings)> {
+    let provider = OAuthProvider::google();
+    let pending = oauth::start_login(&provider, client, login_hint).await?;
+    on_url(&pending.url);
+    let tokens = pending.finish(&provider, client, timeout).await?;
+    let refresh_token = tokens
+        .refresh_token
+        .ok_or(OAuthError::Missing("testigo de renovación"))?;
+    let email = oauth::fetch_email(&provider, &tokens.access_token).await?;
+    secrets.set(&email, &refresh_token)?;
+    let settings = AccountSettings {
+        max_messages_per_folder: Some(GMAIL_DEFAULT_LIMIT),
+        ..AccountSettings::gmail()
+    };
+    Ok((email, settings))
+}
+
 /// Prepara las credenciales para conectar ahora mismo.
 ///
 /// Con contraseña, la lee del llavero. Con OAuth, pide al proveedor un testigo
