@@ -121,6 +121,10 @@ pub async fn run_due_tasks(
     for task in store.due_tasks(account_id, now())? {
         let outcome = match folder_paths(store, &task.kind) {
             Ok((folder, destination)) => {
+                // El usuario puede haberla deshecho desde que se leyó la cola.
+                if !store.start_task(task.id)? {
+                    continue;
+                }
                 run_remote(session, &task.kind, &folder, destination.as_deref()).await
             }
             Err(error) => Err(error),

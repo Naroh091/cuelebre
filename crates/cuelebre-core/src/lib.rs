@@ -4,6 +4,7 @@
 
 pub mod mime;
 pub mod model;
+mod snapshot;
 pub mod store;
 pub mod task;
 

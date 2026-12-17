@@ -3,7 +3,7 @@
   import { app } from './lib/app.svelte';
   import { compose } from './lib/compose.svelte';
   import { look } from './lib/look.svelte';
-  import { commandFor, fromMenu, runCommand } from './lib/shortcuts';
+  import { UNDO_KEY, commandFor, fromMenu, isUndo, runCommand } from './lib/shortcuts';
   import { ui } from './lib/ui.svelte';
   import AppearancePanel from './components/AppearancePanel.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
@@ -82,6 +82,12 @@
       if (fromMenu) return;
       e.preventDefault();
       if (!e.repeat) runCommand(command);
+      return;
+    }
+    if (isUndo(e)) {
+      // Escribiendo, ⌘Z deshace texto.
+      if (app.paletteOpen || ui.confirm || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return;
+      if (!e.repeat && app.undo()) e.preventDefault();
       return;
     }
     if (app.paletteOpen || ui.confirm || app.introId || app.quick || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -221,7 +227,10 @@
 <ConfirmDialog />
 <SyncIntro />
 {#if app.toast}
-  <div class="toast" class:bad={app.toast.bad} role={app.toast.bad ? 'alert' : 'status'}>{app.toast.text}</div>
+  <div class="toast" class:bad={app.toast.bad} role={app.toast.bad ? 'alert' : 'status'}>
+    {app.toast.text}
+    {#if app.toast.undo}<button onclick={() => app.undo()}><span>Deshacer</span> <kbd>{UNDO_KEY}</kbd></button>{/if}
+  </div>
 {/if}
 
 <style>
@@ -369,6 +378,34 @@
     border-radius: 999px;
     z-index: 100;
     box-shadow: var(--shadow2);
+  }
+  .toast button {
+    margin: -2px -8px -2px 10px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    color: inherit;
+    font-weight: 600;
+  }
+  .toast button span {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .toast button:hover {
+    background: color-mix(in srgb, var(--bg2) 18%, transparent);
+  }
+  .toast button:focus-visible {
+    outline: 2px solid var(--bg2);
+    outline-offset: 1px;
+  }
+  .toast kbd {
+    margin-left: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 400;
+    opacity: 0.7;
   }
   .toast.bad {
     background: var(--bad);

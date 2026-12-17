@@ -153,6 +153,11 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX task_pending ON task (account_id, id) WHERE state = 'pending';
     ",
+    // 3: una tarea que ya ha empezado a enviarse no se puede deshacer.
+    r"
+    ALTER TABLE task ADD COLUMN started INTEGER NOT NULL DEFAULT 0;
+    UPDATE task SET started = 1 WHERE attempts > 0;
+    ",
 ];
 
 /// Errores del almacén.
@@ -410,11 +415,12 @@ pub fn base_subject(subject: &str) -> &str {
 /// llegado todavía), o si son copias del mismo mensaje en carpetas distintas. No
 /// se agrupa por asunto. Si el mensaje une hilos que estaban separados (por
 /// ejemplo, llega el mensaje original después de sus respuestas), se fusionan.
-fn assign_thread(
+pub(crate) fn assign_thread(
     conn: &Connection,
     account_id: &str,
     message_pk: i64,
-    parsed: &ParsedMessage,
+    stable_id: &str,
+    message_id: Option<&str>,
 ) -> Result<i64> {
     let mut related: Vec<i64> = {
         let mut statement = conn.prepare_cached(
@@ -443,7 +449,7 @@ fn assign_thread(
                 AND m.thread_id IS NOT NULL",
         )?;
         let rows = statement.query_map(
-            params![account_id, message_pk, parsed.stable_id, parsed.message_id],
+            params![account_id, message_pk, stable_id, message_id],
             |row| row.get(0),
         )?;
         rows.collect::<rusqlite::Result<_>>()?
@@ -776,7 +782,7 @@ impl Store {
             tx.execute("DELETE FROM message WHERE folder_id = ?1", [folder_id])?;
             // Las tareas pendientes apuntaban a UID que ya no valen.
             tx.execute(
-                "UPDATE task SET state = 'failed', updated_at = unixepoch(),
+                "UPDATE task SET state = 'failed', updated_at = unixepoch(), undo = '[]',
                         last_error = 'la carpeta cambió en el servidor antes de aplicar la tarea'
                  WHERE folder_id = ?1 AND state = 'pending'",
                 [folder_id],
@@ -928,7 +934,13 @@ impl Store {
                 indexed_body.unwrap_or_default(),
             ],
         )?;
-        assign_thread(&tx, account_id, id, parsed)?;
+        assign_thread(
+            &tx,
+            account_id,
+            id,
+            &parsed.stable_id,
+            parsed.message_id.as_deref(),
+        )?;
         tx.commit()?;
         Ok(id)
     }

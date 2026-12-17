@@ -4,6 +4,8 @@
 //!
 //! Todas devuelven sus errores como texto en español, listo para mostrar.
 
+use std::time::Duration;
+
 use cuelebre_core::store::{Folder, MessageDetail, ThreadSummary};
 use cuelebre_core::{Address, FolderRole, Mark, MessageFlags, Store, TaskKind};
 use serde::{Deserialize, Serialize};
@@ -11,6 +13,10 @@ use tauri::State;
 
 use crate::AppState;
 use crate::sync::SyncStatus;
+
+/// Tiempo para deshacer antes de que una orden salga hacia el servidor. El aviso
+/// de la interfaz (`UNDO_MS` en `app.svelte.ts`) dura algo menos.
+const UNDO_WINDOW: Duration = Duration::from_secs(10);
 
 pub type CommandResult<T> = Result<T, String>;
 
@@ -20,7 +26,7 @@ pub fn text(error: impl std::fmt::Display) -> String {
 
 /// Ejecuta algo con la conexión de la interfaz.
 pub fn with_store<T>(
-    state: &State<'_, AppState>,
+    state: &AppState,
     run: impl FnOnce(&mut Store) -> Result<T, cuelebre_core::StoreError>,
 ) -> CommandResult<T> {
     let mut store = state.store.lock().map_err(text)?;
@@ -279,13 +285,51 @@ pub fn trash_messages(
     account_id: String,
     folder_id: i64,
     uids: Vec<u32>,
-) -> CommandResult<()> {
-    with_store(&state, |store| {
-        store.enqueue_trash(&account_id, folder_id, &uids)?;
-        Ok(())
+) -> CommandResult<i64> {
+    enqueue_undoable(&state, &account_id, |store| {
+        store.trash_kind(&account_id, folder_id, &uids)
+    })
+}
+
+/// Deshace tareas recién encoladas. Devuelve los hilos recuperados, o nulo si
+/// ya han salido hacia el servidor.
+#[tauri::command(async)]
+pub fn undo_tasks(
+    state: State<'_, AppState>,
+    account_id: String,
+    task_ids: Vec<i64>,
+) -> CommandResult<Option<Vec<i64>>> {
+    with_store(&state, |store| store.undo_tasks(&account_id, &task_ids))
+}
+
+/// Encola una tarea que quita mensajes de una carpeta y devuelve su
+/// identificador. Las que se pueden deshacer esperan [`UNDO_WINDOW`] antes de
+/// enviarse; un borrado definitivo, que ya se ha confirmado, sale enseguida.
+fn enqueue_undoable(
+    state: &AppState,
+    account_id: &str,
+    kind: impl FnOnce(&Store) -> Result<TaskKind, cuelebre_core::StoreError>,
+) -> CommandResult<i64> {
+    let (task, held) = with_store(state, |store| {
+        let kind = kind(store)?;
+        let held = !matches!(kind, TaskKind::Delete { .. });
+        let seconds = if held {
+            UNDO_WINDOW.as_secs() as u32
+        } else {
+            0
+        };
+        Ok((store.enqueue_held_task(account_id, &kind, seconds)?, held))
     })?;
-    state.status.wake(&account_id);
-    Ok(())
+    if held {
+        let (status, account_id) = (state.status.clone(), account_id.to_owned());
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(UNDO_WINDOW).await;
+            status.wake(&account_id);
+        });
+    } else {
+        state.status.wake(account_id);
+    }
+    Ok(task.id)
 }
 
 #[tauri::command(async)]
@@ -295,23 +339,17 @@ pub fn move_messages(
     folder_id: i64,
     uids: Vec<u32>,
     destination_id: i64,
-) -> CommandResult<()> {
+) -> CommandResult<i64> {
     if folder_id == destination_id {
-        return Ok(());
+        return Err("El mensaje ya está en esa carpeta.".to_owned());
     }
-    with_store(&state, |store| {
-        store.enqueue_task(
-            &account_id,
-            &TaskKind::Move {
-                folder_id,
-                uids,
-                destination_id,
-            },
-        )?;
-        Ok(())
-    })?;
-    state.status.wake(&account_id);
-    Ok(())
+    enqueue_undoable(&state, &account_id, |_| {
+        Ok(TaskKind::Move {
+            folder_id,
+            uids,
+            destination_id,
+        })
+    })
 }
 
 #[tauri::command(async)]

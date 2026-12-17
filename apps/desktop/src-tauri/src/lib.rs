@@ -123,6 +123,7 @@ pub fn run() {
             commands::set_mark,
             commands::trash_messages,
             commands::move_messages,
+            commands::undo_tasks,
             commands::sync_status,
             commands::can_add_gmail_account,
             commands::add_gmail_account,

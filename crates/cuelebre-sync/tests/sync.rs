@@ -607,6 +607,43 @@ async fn moving_and_trashing_messages() {
 
 #[tokio::test]
 #[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn an_undone_task_never_reaches_the_server() {
+    let user = unique_user("deshacer");
+    let seeded = seed(&user);
+    let mut store = store_for(&user);
+    let mut session = ImapSession::connect(&config(&user, Security::Tls))
+        .await
+        .unwrap();
+    sync_session(&mut session, &mut store, &user).await.unwrap();
+    let inbox = store.folder_by_path(&user, "INBOX").unwrap().unwrap();
+    let on_server = |path: &str| Imap::login(&user).unwrap().message_count(path).unwrap() as usize;
+
+    // Durante la espera, una sincronización ni la envía ni trae el mensaje de vuelta.
+    let kind = store.trash_kind(&user, inbox.id, &[1]).unwrap();
+    let task = store.enqueue_held_task(&user, &kind, 600).unwrap();
+    let report = sync_session(&mut session, &mut store, &user).await.unwrap();
+    assert_eq!((report.tasks.done, report.added()), (0, 0));
+    assert_eq!(store.message_count(inbox.id).unwrap(), seeded as u64 - 1);
+    assert_eq!((on_server("INBOX"), on_server("Trash")), (seeded, 0));
+
+    // Deshecha: vuelve sin descargar nada, y el servidor sigue igual.
+    assert!(store.undo_tasks(&user, &[task.id]).unwrap().is_some());
+    assert_eq!(store.message_count(inbox.id).unwrap(), seeded as u64);
+    let report = sync_session(&mut session, &mut store, &user).await.unwrap();
+    assert_eq!((report.tasks.done, report.added()), (0, 0));
+    assert_eq!((on_server("INBOX"), on_server("Trash")), (seeded, 0));
+
+    // Pasada la espera se envía, y ya no hay vuelta atrás.
+    let task = store.enqueue_held_task(&user, &kind, 1).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    sync_session(&mut session, &mut store, &user).await.unwrap();
+    session.logout().await.unwrap();
+    assert_eq!(store.undo_tasks(&user, &[task.id]).unwrap(), None);
+    assert_eq!((on_server("INBOX"), on_server("Trash")), (seeded - 1, 1));
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
 async fn a_message_limit_keeps_only_the_newest_of_each_folder() {
     let user = unique_user("limite");
     let seeded = seed(&user) as u32;

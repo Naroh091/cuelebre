@@ -7,6 +7,8 @@ import { folderName, sortFolders } from './format';
 import { ui } from './ui.svelte';
 
 export const PAGE = 50;
+/** Lo que dura el aviso con «Deshacer»: algo menos de lo que el núcleo espera antes de enviar la orden (`UNDO_WINDOW`). */
+const UNDO_MS = 8000;
 
 export type View =
   /** `accountId` nulo: bandeja unificada de todas las cuentas. `folderId` nulo: la bandeja de entrada de la cuenta. */
@@ -14,7 +16,9 @@ export type View =
   | { kind: 'search'; query: string };
 
 type Source = { accountId: string; folderId: number | null; offset: number; done: boolean };
-type Toast = { text: string; bad: boolean };
+type Toast = { text: string; bad: boolean; undo: boolean };
+/** Una orden que se puede deshacer. `tasks` se resuelve cuando el núcleo la ha guardado. */
+type Undo = { accountId: string; tasks: Promise<number[]>; view: View; wasOpen: boolean };
 
 export const threadKey = (t: Pick<Thread, 'accountId' | 'id'>) => `${t.accountId}:${t.id}`;
 const byDate = (a: Thread, b: Thread) => (b.lastDate ?? 0) - (a.lastDate ?? 0);
@@ -58,6 +62,8 @@ class AppState {
   #listToken = 0;
   #openToken = 0;
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Lo que se puede deshacer, de lo más antiguo a lo más reciente. */
+  #undos: Undo[] = [];
   #refreshing = new Set<string>();
   #refreshAgain = new Set<string>();
   #sourcesLeft = $state(0);
@@ -398,10 +404,10 @@ class AppState {
   }
 
   /** Lanza una orden por cada carpeta en la que haya mensajes afectados. */
-  async #perFolder(msgs: Message[], run: (folderId: number, uids: number[]) => Promise<void>) {
+  async #perFolder<T>(msgs: Message[], run: (folderId: number, uids: number[]) => Promise<T>): Promise<T[]> {
     const groups = new Map<number, number[]>();
     for (const m of msgs) groups.set(m.folderId, [...(groups.get(m.folderId) ?? []), m.uid]);
-    await Promise.all([...groups].map(([folderId, uids]) => run(folderId, uids)));
+    return Promise.all([...groups].map(([folderId, uids]) => run(folderId, uids)));
   }
 
   #bumpUnread(accountId: string, msgs: Message[], delta: number) {
@@ -473,7 +479,7 @@ class AppState {
       const msgs = await this.#messagesOf(t);
       const bin = this.roleFolder(t.accountId, 'trash');
       const outside = msgs.filter((m) => m.folderId !== bin?.id);
-      if (bin && outside.length && this.#contextFolder(t) !== bin.id) return await this.#trashNow(t, outside, 'Enviada a la papelera.');
+      if (bin && outside.length && this.#contextFolder(t) !== bin.id) return await this.#trashNow(t, outside, 'Enviada a la papelera.', true);
       const gone = bin ? msgs.filter((m) => m.folderId === bin.id) : msgs;
       if (!gone.length) return;
       const n = gone.length === 1 ? 'Se borrará 1 mensaje' : `Se borrarán ${gone.length} mensajes`;
@@ -481,21 +487,63 @@ class AppState {
         '¿Borrar la conversación para siempre?',
         `${n} de este equipo y del servidor, y no se podrá recuperar.${bin ? '' : ' Esta cuenta no tiene papelera.'}`,
         'Borrar para siempre',
-        () => void this.#trashNow(t, gone, 'Borrada para siempre.'),
+        () => void this.#trashNow(t, gone, 'Borrada para siempre.', false),
       );
     } catch (e) {
       await this.#failed(e, t.accountId);
     }
   }
 
-  async #trashNow(t: Thread, msgs: Message[], done: string) {
+  async #trashNow(t: Thread, msgs: Message[], done: string, undoable: boolean) {
+    await this.#take(t, msgs, done, undoable, (folderId, uids) => this.#api.trashMessages(t.accountId, folderId, uids));
+  }
+
+  /** Quita una conversación de donde está y, si tiene vuelta atrás, ofrece deshacerlo. */
+  async #take(t: Thread, msgs: Message[], done: string, undoable: boolean, run: (folderId: number, uids: number[]) => Promise<number>) {
+    const undo: Undo = { accountId: t.accountId, tasks: Promise.resolve([]), view: this.view, wasOpen: this.openKey === threadKey(t) };
     try {
       this.#bumpUnread(t.accountId, msgs.filter((m) => !m.flags.seen), -1);
       this.#drop(t);
-      await this.#perFolder(msgs, (folderId, uids) => this.#api.trashMessages(t.accountId, folderId, uids));
-      this.say(done);
+      undo.tasks = this.#perFolder(msgs, run);
+      // Se apunta ya: un ⌘Z muy rápido tiene que deshacer esto y no lo anterior.
+      if (undoable) this.#undos.push(undo);
+      await undo.tasks;
+      // Si se ha deshecho mientras se guardaba, ya hay otro aviso.
+      if (!undoable) this.say(done);
+      else if (this.#undos.includes(undo)) this.say(done, false, UNDO_MS, true);
     } catch (e) {
+      this.#undos = this.#undos.filter((u) => u !== undo);
       await this.#failed(e, t.accountId);
+    }
+  }
+
+  /** Deshace lo último que se archivó, movió o eliminó. Devuelve falso si no hay nada que deshacer. */
+  undo(): boolean {
+    const last = this.#undos.pop();
+    if (last) void this.#undo(last);
+    return !!last;
+  }
+
+  async #undo(u: Undo) {
+    try {
+      const tasks = await u.tasks.catch(() => null);
+      // La propia orden falló: ya se ha contado y no hay nada que deshacer.
+      if (!tasks) return;
+      const threads = await this.#api.undoTasks(u.accountId, tasks);
+      if (!threads) {
+        // Lo anterior salió antes todavía.
+        this.#undos = [];
+        return this.say('Ya no se puede deshacer: el cambio ya está en el servidor.', true);
+      }
+      await this.refresh(u.accountId);
+      this.say('Deshecho. La conversación vuelve a estar donde estaba.');
+      // Se deja como estaba, salvo que ya se esté mirando otra cosa.
+      const back = this.view === u.view ? this.threads.find((t) => t.accountId === u.accountId && threads.includes(t.id)) : undefined;
+      if (!back) return;
+      if (u.wasOpen && this.openKey === null) await this.open(back);
+      else this.cursorKey = threadKey(back);
+    } catch (e) {
+      await this.#failed(e, u.accountId);
     }
   }
 
@@ -522,10 +570,7 @@ class AppState {
       // Se mueven los mensajes de la carpeta que se está mirando; en una búsqueda, todos los que no estén ya en el destino.
       const target = msgs.filter((m) => m.folderId !== dest.id && (from === null || m.folderId === from));
       if (!target.length) return this.say(`Ya está en ${folderName(dest)}.`);
-      this.#bumpUnread(t.accountId, target.filter((m) => !m.flags.seen), -1);
-      this.#drop(t);
-      await this.#perFolder(target, (folderId, uids) => this.#api.moveMessages(t.accountId, folderId, uids, dest.id));
-      this.say(done);
+      await this.#take(t, target, done, true, (folderId, uids) => this.#api.moveMessages(t.accountId, folderId, uids, dest.id));
     } catch (e) {
       await this.#failed(e, t.accountId);
     }
@@ -562,9 +607,9 @@ class AppState {
 
   // ---------- Avisos ----------
 
-  say(text: string, bad = false, ms = bad ? 7000 : 3200) {
+  say(text: string, bad = false, ms = bad ? 7000 : 3200, undo = false) {
     clearTimeout(this.#toastTimer);
-    this.toast = { text, bad };
+    this.toast = { text, bad, undo };
     this.#toastTimer = setTimeout(() => (this.toast = null), ms);
   }
 }

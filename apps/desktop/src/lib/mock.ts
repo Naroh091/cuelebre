@@ -356,12 +356,21 @@ export function mockBackend(): Backend {
   const pick = (accountId: string, folderId: number, uids: number[]) =>
     msgs.filter((m) => m.accountId === accountId && m.folderId === folderId && uids.includes(m.uid));
 
-  function move(accountId: string, folderId: number, uids: number[], destinationId: number) {
+  /** Órdenes que aún se pueden deshacer: dónde estaba cada mensaje y hasta cuándo hay tiempo. */
+  const undoable = new Map<number, { until: number; was: { m: Stored; folderId: number; uid: number }[] }>();
+  let lastTask = 0;
+
+  function move(accountId: string, folderId: number, uids: number[], destinationId: number): number {
+    undoable.set(++lastTask, {
+      until: Date.now() + (params.has('deshacertarde') ? 0 : 10_000),
+      was: pick(accountId, folderId, uids).map((m) => ({ m, folderId: m.folderId, uid: m.uid })),
+    });
     let next = Math.max(0, ...msgs.filter((m) => m.folderId === destinationId).map((m) => m.uid));
     for (const m of pick(accountId, folderId, uids)) {
       m.folderId = destinationId;
       m.uid = ++next;
     }
+    return lastTask;
   }
 
   return {
@@ -412,14 +421,29 @@ export function mockBackend(): Backend {
       if (trash.id === folderId) {
         const gone = new Set(pick(accountId, folderId, uids).map((m) => m.id));
         msgs = msgs.filter((m) => !gone.has(m.id));
-      } else move(accountId, folderId, uids, trash.id);
+        return ++lastTask;
+      }
+      return move(accountId, folderId, uids, trash.id);
     },
     async moveMessages(accountId, folderId, uids, destinationId) {
       await wait(40);
       if (!folderDefs.some((f) => f.id === destinationId && f.accountId === accountId && f.selectable)) {
         throw 'No se puede mover a esa carpeta.';
       }
-      move(accountId, folderId, uids, destinationId);
+      return move(accountId, folderId, uids, destinationId);
+    },
+    async undoTasks(_accountId, taskIds) {
+      await wait(40);
+      const found = taskIds.map((id) => undoable.get(id));
+      if (!found.every((u) => u && u.until > Date.now())) return null;
+      const threads = new Set<number>();
+      for (const { m, folderId, uid } of found.flatMap((u) => u?.was ?? [])) {
+        m.folderId = folderId;
+        m.uid = uid;
+        threads.add(m.threadId);
+      }
+      taskIds.forEach((id) => undoable.delete(id));
+      return [...threads];
     },
     async syncStatus() {
       await wait(20);

@@ -21,6 +21,12 @@ export function runCommand(c: Command) {
   else compose.respondLast(c);
 }
 
+export const UNDO_KEY = mac ? '⌘Z' : 'Ctrl Z';
+/** ⌘Z, sin ⇧ (que es rehacer). No pasa por el menú: allí «Deshacer» es el del texto que se está escribiendo. */
+export function isUndo(e: KeyboardEvent): boolean {
+  return (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z';
+}
+
 /** Qué orden pide una tecla, o nulo. */
 export function commandFor(e: KeyboardEvent): Command | null {
   if (e.altKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return null;

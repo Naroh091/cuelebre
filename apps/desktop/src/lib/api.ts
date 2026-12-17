@@ -86,8 +86,11 @@ export interface Backend {
   getThread(threadId: number, folderId: number | null): Promise<Message[]>;
   searchThreads(accountId: string, query: string, limit: number): Promise<Thread[]>;
   setMark(accountId: string, folderId: number, uids: number[], mark: Mark, value: boolean): Promise<void>;
-  trashMessages(accountId: string, folderId: number, uids: number[]): Promise<void>;
-  moveMessages(accountId: string, folderId: number, uids: number[], destinationId: number): Promise<void>;
+  /** Devuelve el identificador de la orden, para deshacerla. Un borrado definitivo sale enseguida y no tiene vuelta atrás. */
+  trashMessages(accountId: string, folderId: number, uids: number[]): Promise<number>;
+  moveMessages(accountId: string, folderId: number, uids: number[], destinationId: number): Promise<number>;
+  /** Deshace órdenes, todas o ninguna. Devuelve los hilos recuperados, o nulo si ya habían salido hacia el servidor. */
+  undoTasks(accountId: string, taskIds: number[]): Promise<number[] | null>;
   syncStatus(): Promise<SyncStatus[]>;
   /** Falso si la app arrancó sin los datos de la aplicación de Google. */
   canAddGmailAccount(): Promise<boolean>;
@@ -120,9 +123,10 @@ async function tauriBackend(): Promise<Backend> {
     searchThreads: (accountId, query, limit) => invoke<Thread[]>('search_threads', { accountId, query, limit }),
     setMark: (accountId, folderId, uids, mark, value) =>
       invoke<void>('set_mark', { accountId, folderId, uids, mark, value }),
-    trashMessages: (accountId, folderId, uids) => invoke<void>('trash_messages', { accountId, folderId, uids }),
+    trashMessages: (accountId, folderId, uids) => invoke<number>('trash_messages', { accountId, folderId, uids }),
     moveMessages: (accountId, folderId, uids, destinationId) =>
-      invoke<void>('move_messages', { accountId, folderId, uids, destinationId }),
+      invoke<number>('move_messages', { accountId, folderId, uids, destinationId }),
+    undoTasks: (accountId, taskIds) => invoke<number[] | null>('undo_tasks', { accountId, taskIds }),
     syncStatus: () => invoke<SyncStatus[]>('sync_status'),
     canAddGmailAccount: () => invoke<boolean>('can_add_gmail_account'),
     addGmailAccount: () => invoke<Account>('add_gmail_account'),

@@ -7,15 +7,19 @@
 //! responda al instante. La fase remota la ejecuta el motor de sincronización
 //! cuando hay conexión. Si el servidor la rechaza, el efecto local se deshace.
 //!
+//! Una tarea puede guardarse con una espera. Mientras no empiece a enviarse,
+//! el usuario puede deshacerla y el servidor no llega a saber nada de ella.
+//!
 //! Las tareas se guardan en disco: sobreviven a un cierre y se reintentan.
 //! Repetir la fase remota de cualquiera de ellas es inofensivo.
 
 use std::collections::HashSet;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{FolderRole, MessageFlags};
+use crate::snapshot;
 use crate::store::{Store, StoreError, delete_messages_in, set_flags_in};
 
 type Result<T> = std::result::Result<T, StoreError>;
@@ -190,9 +194,9 @@ fn query_tasks(conn: &Connection, sql: &str, args: impl rusqlite::Params) -> Res
     Ok(tasks)
 }
 
-/// Aplica el efecto local de una tarea. Devuelve los UID cuya marca cambió,
-/// que es lo que hace falta para deshacerla.
-fn apply_locally(conn: &Connection, kind: &TaskKind) -> Result<Vec<u32>> {
+/// Aplica el efecto local de una tarea. Devuelve en JSON lo que hace falta para
+/// deshacerla: los UID cuya marca cambió o una copia de los mensajes quitados.
+fn apply_locally(conn: &Connection, kind: &TaskKind) -> Result<String> {
     match kind {
         TaskKind::SetMark {
             folder_id,
@@ -211,16 +215,48 @@ fn apply_locally(conn: &Connection, kind: &TaskKind) -> Result<Vec<u32>> {
                     changed.push(uid);
                 }
             }
-            Ok(changed)
+            Ok(serde_json::to_string(&changed)?)
         }
-        // Lo borrado no se guarda: si la tarea falla, la siguiente
-        // sincronización lo vuelve a descargar del servidor.
         TaskKind::Move {
             folder_id, uids, ..
         }
         | TaskKind::Delete { folder_id, uids } => {
+            let removed = snapshot::take(conn, *folder_id, uids)?;
             delete_messages_in(conn, *folder_id, uids)?;
+            Ok(serde_json::to_string(&removed)?)
+        }
+    }
+}
+
+/// Deshace el efecto local de una tarea. Devuelve los hilos a los que han
+/// vuelto sus mensajes, si los había quitado.
+fn revert_locally(conn: &Connection, kind: &TaskKind, undo: &str) -> Result<Vec<i64>> {
+    match kind {
+        TaskKind::SetMark {
+            folder_id,
+            mark,
+            value,
+            ..
+        } => {
+            let changed: Vec<u32> = serde_json::from_str(undo)?;
+            for uid in changed {
+                if let Some(mut flags) = flags_in(conn, *folder_id, uid)? {
+                    mark.set(&mut flags, !value);
+                    set_flags_in(conn, *folder_id, uid, flags, None)?;
+                }
+            }
             Ok(Vec::new())
+        }
+        TaskKind::Move { folder_id, .. } | TaskKind::Delete { folder_id, .. } => {
+            let removed: Vec<snapshot::Snapshot> = serde_json::from_str(undo)?;
+            let threads = snapshot::restore(conn, &removed)?;
+            // La copia puede haberse quedado atrás: sin este dato, la próxima
+            // sincronización compara la carpeta entera con el servidor.
+            conn.execute(
+                "UPDATE folder SET highest_modseq = NULL WHERE id = ?1",
+                [folder_id],
+            )?;
+            Ok(threads)
         }
     }
 }
@@ -247,15 +283,28 @@ fn flags_in(conn: &Connection, folder_id: i64, uid: u32) -> Result<Option<Messag
 impl Store {
     /// Guarda una tarea y aplica su efecto local, todo o nada.
     pub fn enqueue_task(&mut self, account_id: &str, kind: &TaskKind) -> Result<Task> {
+        self.enqueue_held_task(account_id, kind, 0)
+    }
+
+    /// Como [`Self::enqueue_task`], pero no se envía al servidor hasta pasados
+    /// `hold` segundos. Mientras tanto se puede deshacer con [`Self::undo_tasks`].
+    pub fn enqueue_held_task(
+        &mut self,
+        account_id: &str,
+        kind: &TaskKind,
+        hold: u32,
+    ) -> Result<Task> {
         let tx = self.conn.transaction()?;
-        let changed = apply_locally(&tx, kind)?;
+        let undo = apply_locally(&tx, kind)?;
         tx.execute(
-            "INSERT INTO task (account_id, folder_id, kind, undo) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO task (account_id, folder_id, kind, undo, next_attempt_at)
+             VALUES (?1, ?2, ?3, ?4, CASE ?5 WHEN 0 THEN 0 ELSE unixepoch() + ?5 END)",
             params![
                 account_id,
                 kind.folder_id(),
                 serde_json::to_string(kind)?,
-                serde_json::to_string(&changed)?
+                undo,
+                hold
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -268,28 +317,75 @@ impl Store {
         with_kind(task)
     }
 
-    /// Envía mensajes a la papelera. Si ya están en ella, o la cuenta no tiene
-    /// papelera, la tarea resultante los borra del todo.
+    /// Deshace tareas que aún no han empezado a enviarse, todas o ninguna.
+    ///
+    /// Devuelve los hilos a los que han vuelto los mensajes, o `None` si alguna
+    /// ya ha salido hacia el servidor (o no existe) y no se ha deshecho nada.
+    pub fn undo_tasks(&mut self, account_id: &str, ids: &[i64]) -> Result<Option<Vec<i64>>> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut threads = Vec::new();
+        // De la última a la primera, por si una partía del resultado de otra.
+        for id in ids.iter().rev() {
+            let row: Option<(String, String)> = tx
+                .query_row(
+                    "DELETE FROM task
+                     WHERE id = ?1 AND account_id = ?2 AND state = 'pending' AND started = 0
+                     RETURNING kind, undo",
+                    params![id, account_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            // Al salir sin confirmar, la transacción se descarta entera.
+            let Some((kind, undo)) = row else {
+                return Ok(None);
+            };
+            threads.extend(revert_locally(&tx, &serde_json::from_str(&kind)?, &undo)?);
+        }
+        tx.commit()?;
+        threads.sort_unstable();
+        threads.dedup();
+        Ok(Some(threads))
+    }
+
+    /// Anota que una tarea va a enviarse al servidor: desde aquí ya no se puede
+    /// deshacer. Devuelve `false` si el usuario la ha deshecho antes.
+    pub fn start_task(&self, id: i64) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE task SET started = 1 WHERE id = ?1 AND state = 'pending'",
+            [id],
+        )? > 0)
+    }
+
+    /// Envía mensajes a la papelera, o los borra del todo según
+    /// [`Self::trash_kind`].
     pub fn enqueue_trash(
         &mut self,
         account_id: &str,
         folder_id: i64,
         uids: &[u32],
     ) -> Result<Task> {
+        let kind = self.trash_kind(account_id, folder_id, uids)?;
+        self.enqueue_task(account_id, &kind)
+    }
+
+    /// Qué significa eliminar unos mensajes: moverlos a la papelera o, si ya
+    /// están en ella o la cuenta no tiene, borrarlos del todo.
+    pub fn trash_kind(&self, account_id: &str, folder_id: i64, uids: &[u32]) -> Result<TaskKind> {
         let trash = self
             .folders(account_id)?
             .into_iter()
             .find(|folder| folder.role == Some(FolderRole::Trash));
         let uids = uids.to_vec();
-        let kind = match trash {
+        Ok(match trash {
             Some(trash) if trash.id != folder_id => TaskKind::Move {
                 folder_id,
                 uids,
                 destination_id: trash.id,
             },
             _ => TaskKind::Delete { folder_id, uids },
-        };
-        self.enqueue_task(account_id, &kind)
+        })
     }
 
     /// Una tarea por su identificador.
@@ -332,7 +428,8 @@ impl Store {
     /// Marca una tarea como aplicada en el servidor.
     pub fn complete_task(&self, id: i64) -> Result<()> {
         self.conn.execute(
-            "UPDATE task SET state = ?2, updated_at = unixepoch(), last_error = NULL WHERE id = ?1",
+            "UPDATE task SET state = ?2, updated_at = unixepoch(), last_error = NULL, undo = '[]'
+             WHERE id = ?1",
             params![id, TaskState::Done.as_str()],
         )?;
         Ok(())
@@ -351,8 +448,8 @@ impl Store {
 
     /// Da una tarea por perdida y deshace su efecto local.
     ///
-    /// Las marcas vuelven a su valor anterior. Los mensajes movidos o borrados
-    /// reaparecen con la siguiente sincronización.
+    /// Las marcas vuelven a su valor anterior y los mensajes movidos o borrados,
+    /// a su carpeta.
     pub fn fail_task(&mut self, id: i64, error: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
         let row: Option<(String, String)> = tx
@@ -364,21 +461,9 @@ impl Store {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
-        if let Some((kind, undo)) = row
-            && let TaskKind::SetMark {
-                folder_id,
-                mark,
-                value,
-                ..
-            } = serde_json::from_str(&kind)?
-        {
-            let changed: Vec<u32> = serde_json::from_str(&undo)?;
-            for uid in changed {
-                if let Some(mut flags) = flags_in(&tx, folder_id, uid)? {
-                    mark.set(&mut flags, !value);
-                    set_flags_in(&tx, folder_id, uid, flags, None)?;
-                }
-            }
+        if let Some((kind, undo)) = row {
+            revert_locally(&tx, &serde_json::from_str(&kind)?, &undo)?;
+            tx.execute("UPDATE task SET undo = '[]' WHERE id = ?1", [id])?;
         }
         tx.commit()?;
         Ok(())
@@ -565,6 +650,105 @@ mod tests {
 
         store.fail_task(moved.id, "no").unwrap();
         assert!(store.protected_uids(inbox).unwrap().removed.is_empty());
+    }
+
+    #[test]
+    fn undoing_a_held_move_brings_everything_back() {
+        let (mut store, inbox, _) = store();
+        store
+            .enqueue_task(ACCOUNT, &mark_seen(inbox, &[3]))
+            .unwrap();
+        let look = |store: &Store| {
+            let thread = store
+                .search_threads(ACCOUNT, "adjunto", 10)
+                .unwrap()
+                .first()
+                .map(|thread| thread.id);
+            let messages = thread.map(|id| store.thread_details(id, None).unwrap());
+            (messages, store.messages(inbox, 10, 0).unwrap())
+        };
+        let before = look(&store);
+        assert!(before.0.is_some());
+
+        let kind = store.trash_kind(ACCOUNT, inbox, &[3]).unwrap();
+        let task = store.enqueue_held_task(ACCOUNT, &kind, 10).unwrap();
+        assert_eq!(store.message_count(inbox).unwrap(), 2);
+        assert!(look(&store).0.is_none());
+        // Espera su momento sin que nadie la envíe.
+        assert!(task.next_attempt_at >= task.created_at + 10);
+        let due = store.due_tasks(ACCOUNT, task.created_at).unwrap();
+        assert!(due.iter().all(|other| other.id != task.id));
+
+        let threads = store.undo_tasks(ACCOUNT, &[task.id]).unwrap().unwrap();
+        assert_eq!(threads.len(), 1);
+        // Texto, adjuntos, marcas, búsqueda e hilo: como si no hubiera pasado.
+        let after = look(&store);
+        assert_eq!(format!("{before:?}"), format!("{after:?}"));
+        assert!(store.task(task.id).unwrap().is_none());
+        assert!(store.protected_uids(inbox).unwrap().removed.is_empty());
+        assert!(!store.start_task(task.id).unwrap());
+    }
+
+    #[test]
+    fn undo_is_all_or_nothing_and_stops_once_sending_starts() {
+        let (mut store, inbox, _) = store();
+        let mut hold = |uid| {
+            let kind = store.trash_kind(ACCOUNT, inbox, &[uid]).unwrap();
+            store.enqueue_held_task(ACCOUNT, &kind, 10).unwrap().id
+        };
+        let (first, second) = (hold(1), hold(2));
+        assert!(store.start_task(first).unwrap());
+        assert_eq!(store.undo_tasks(ACCOUNT, &[first, second]).unwrap(), None);
+        assert_eq!(store.message_count(inbox).unwrap(), 1);
+        assert!(store.task(second).unwrap().is_some());
+        // Solo la deshace su propia cuenta.
+        assert_eq!(store.undo_tasks("otra", &[second]).unwrap(), None);
+        assert!(store.undo_tasks(ACCOUNT, &[second]).unwrap().is_some());
+        assert_eq!(store.message_count(inbox).unwrap(), 2);
+    }
+
+    #[test]
+    fn undo_does_not_reuse_identifiers_taken_meanwhile() {
+        let (mut store, inbox, _) = store();
+        let kind = store.trash_kind(ACCOUNT, inbox, &[3]).unwrap();
+        let task = store.enqueue_held_task(ACCOUNT, &kind, 10).unwrap();
+        // Llega un mensaje sin relación y ocupa los identificadores libres.
+        let raw = b"Message-ID: <nuevo@cuelebre.test>\r\nSubject: Nuevo\r\n\r\nHola\r\n";
+        let parsed = mime::parse(ACCOUNT, raw).unwrap();
+        let state = RemoteState {
+            uid: 4,
+            ..RemoteState::default()
+        };
+        store
+            .upsert_message(ACCOUNT, inbox, &state, &parsed, true)
+            .unwrap();
+        let threads = store.undo_tasks(ACCOUNT, &[task.id]).unwrap().unwrap();
+        assert_eq!(store.uids(inbox).unwrap(), vec![1, 2, 3, 4]);
+        assert_eq!(store.thread_messages(threads[0]).unwrap().len(), 1);
+        assert_eq!(store.threads(ACCOUNT, None, 10, 0).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_failed_move_returns_its_messages_and_finished_tasks_keep_no_copy() {
+        let (mut store, inbox, _) = store();
+        let undo = |store: &Store, id: i64| -> String {
+            store
+                .conn
+                .query_row("SELECT undo FROM task WHERE id = ?1", [id], |row| {
+                    row.get(0)
+                })
+                .unwrap()
+        };
+        let failed = store.enqueue_trash(ACCOUNT, inbox, &[1]).unwrap();
+        assert_ne!(undo(&store, failed.id), "[]");
+        store.fail_task(failed.id, "no").unwrap();
+        assert_eq!(store.message_count(inbox).unwrap(), 3);
+        assert_eq!(undo(&store, failed.id), "[]");
+
+        let done = store.enqueue_trash(ACCOUNT, inbox, &[1]).unwrap();
+        store.complete_task(done.id).unwrap();
+        assert_eq!(undo(&store, done.id), "[]");
+        assert_eq!(store.undo_tasks(ACCOUNT, &[done.id]).unwrap(), None);
     }
 
     #[test]
