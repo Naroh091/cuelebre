@@ -117,9 +117,17 @@ class ComposeState {
     else start();
   }
 
+  /** Si ya se está escribiendo justo eso a la vista, lleva el foco allí en vez de empezar otro. */
+  #resume(mode: ComposeMode): boolean {
+    if (this.draft?.mode !== mode || (this.place !== 'inline' && this.place !== 'panel')) return false;
+    const box = document.querySelector('.composer');
+    if (box && !box.contains(document.activeElement)) box.querySelector('textarea')?.focus();
+    return true;
+  }
+
   /** Mensaje nuevo desde la cuenta de la carpeta actual (o la primera). */
   startNew() {
-    if (this.sending) return;
+    if (this.sending || this.#resume('new')) return;
     const v = app.view;
     const accountId = (v.kind === 'folder' && v.accountId) || app.openThread?.accountId || app.accounts[0]?.id;
     if (!accountId) return;
@@ -163,6 +171,7 @@ class ComposeState {
 
   /** Responde o reenvía el último mensaje del hilo abierto (atajos y barra de la lectura). */
   respondLast(mode: Exclude<ComposeMode, 'new'>) {
+    if (this.#resume(mode)) return;
     const t = app.openThread;
     const m = app.messages[app.messages.length - 1];
     if (t && m && !app.messagesLoading) this.respond(mode, t, m);

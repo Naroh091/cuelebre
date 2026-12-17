@@ -10,7 +10,8 @@
   const hasMail = $derived(app.accounts.length > 0);
 </script>
 
-<header class="top">
+<!-- Se puede arrastrar la ventana desde cualquier hueco de la cabecera; los botones y la búsqueda quedan fuera. -->
+<header class="top" data-tauri-drag-region="deep">
   <div class="brand">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
       <path d="M18.5 6.5c-1.600-2.300-5-3-7.600-1.600C8 6.400 7.600 10 10.500 11.400l3.200 1.500c2.700 1.300 2.300 4.700-.4 5.900-2.700 1.200-6 .3-7.800-2" />
@@ -19,7 +20,7 @@
     Cuelebre
   </div>
   <CalendarLeaf />
-  <div class="mid">{#if hasMail}<Omnibar />{/if}</div>
+  <div class="mid" data-tauri-drag-region={hasMail ? 'false' : undefined}>{#if hasMail}<Omnibar />{/if}</div>
   <div class="topact" role="toolbar" aria-label="Órdenes, apariencia y paneles">
     <button class="kbtn" onclick={() => (app.paletteOpen = true)} aria-label="Abrir la paleta de órdenes" title="Paleta de órdenes"><kbd>{mac ? '⌘K' : 'Ctrl K'}</kbd></button>
     <button
@@ -61,6 +62,16 @@
     gap: 8px;
     font: 600 19px var(--serif);
     letter-spacing: 0.005em;
+  }
+  /* Sitio para los botones de la ventana en macOS: encima de la marca, o a su izquierda si la cabecera es baja */
+  :global(:root[data-lights]) .brand {
+    align-self: end;
+    padding: 0 0 12px 4px;
+  }
+  :global(:root[data-lights][data-scene='none']) .brand {
+    align-self: center;
+    padding: 0 0 0 72px;
+    gap: 6px;
   }
   .brand svg {
     width: 28px;

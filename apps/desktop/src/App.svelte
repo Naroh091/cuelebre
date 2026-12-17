@@ -3,6 +3,7 @@
   import { app } from './lib/app.svelte';
   import { compose } from './lib/compose.svelte';
   import { look } from './lib/look.svelte';
+  import { commandFor, fromMenu, runCommand } from './lib/shortcuts';
   import { ui } from './lib/ui.svelte';
   import AppearancePanel from './components/AppearancePanel.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
@@ -76,6 +77,13 @@
       app.paletteOpen = !app.paletteOpen;
       return;
     }
+    const command = commandFor(e);
+    if (command) {
+      if (fromMenu) return;
+      e.preventDefault();
+      if (!e.repeat) runCommand(command);
+      return;
+    }
     if (app.paletteOpen || ui.confirm || app.introId || app.quick || e.metaKey || e.ctrlKey || e.altKey) return;
     const el = e.target as HTMLElement;
     if (el.closest('input, textarea, select, [contenteditable], [role="menu"]')) return;
@@ -113,15 +121,6 @@
       case 'Enter':
         if (onControl || !app.cursorThread) return;
         void app.open(app.cursorThread);
-        break;
-      case 'c':
-        compose.startNew();
-        break;
-      case 'r':
-        compose.respondLast('reply');
-        break;
-      case 'a':
-        compose.respondLast('replyAll');
         break;
       case 'f':
         compose.respondLast('forward');
@@ -167,7 +166,7 @@
     <div class="main">
       <Rail />
       <section class="work">
-        <div class="tabs">
+        <div class="tabs" data-tauri-drag-region="deep">
           <div class="tab on veiled">
             <Icon name="inbox" />
             <h1 title={app.title}>{app.title}</h1>

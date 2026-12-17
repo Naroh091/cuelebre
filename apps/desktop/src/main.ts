@@ -5,6 +5,8 @@ import './styles/base.css';
 import './styles/scene.css';
 import App from './App.svelte';
 import { inTauri } from './lib/api';
+import { listenMenu } from './lib/shortcuts';
+import { trackWindowButtons } from './lib/titlebar';
 
 const target = document.getElementById('app');
 if (!target) throw new Error('Falta el elemento #app');
@@ -33,5 +35,8 @@ if (inTauri) {
     }, 3000);
   }
 }
+
+void trackWindowButtons();
+void listenMenu();
 
 export default mount(App, { target });

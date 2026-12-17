@@ -3,6 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { compose } from '../lib/compose.svelte';
   import { folderIcon, folderName } from '../lib/format';
+  import { KEYS } from '../lib/shortcuts';
   import { look } from '../lib/look.svelte';
   import { ui } from '../lib/ui.svelte';
   import Composer from './Composer.svelte';
@@ -68,8 +69,8 @@
         <button class="ib" onclick={moreMenu} aria-haspopup="menu" aria-label="Más acciones" title="Más acciones"><Icon name="dots" /></button>
         <span class="sep"></span>
         <button class="ib" onclick={() => compose.respondLast('forward')} aria-label="Reenviar" title="Reenviar (F)"><Icon name="forward" /></button>
-        <button class="ib" onclick={() => compose.respondLast('replyAll')} aria-label="Responder a todos" title="Responder a todos (A)"><Icon name="replyall" /></button>
-        <button class="btn pri" onclick={() => compose.respondLast('reply')} title="Responder (R)"><Icon name="reply" /> Responder</button>
+        <button class="ib" onclick={() => compose.respondLast('replyAll')} aria-label="Responder a todos" title={`Responder a todos (${KEYS.replyAll})`}><Icon name="replyall" /></button>
+        <button class="btn pri" onclick={() => compose.respondLast('reply')} title={`Responder (${KEYS.reply})`}><Icon name="reply" /> Responder</button>
       </div>
     </header>
     <div class="rbody scroll">

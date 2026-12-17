@@ -5,6 +5,7 @@
   import type { Account } from '../lib/api';
   import { accountColor, folderIcon, folderName } from '../lib/format';
   import { ui } from '../lib/ui.svelte';
+  import { KEYS } from '../lib/shortcuts';
   import Icon from './Icon.svelte';
 
   // Buzones plegados, recordados por cuenta. Sin almacenamiento, el plegado dura lo que la sesión.
@@ -67,8 +68,8 @@
 </script>
 
 <nav class="rail scroll" aria-label="Cuentas y carpetas">
-  <button class="btn pri compose" onclick={() => compose.startNew()} title="Escribir un mensaje nuevo (C)">
-    <Icon name="draft" /> Redactar <kbd>C</kbd>
+  <button class="btn pri compose" onclick={() => compose.startNew()} title={`Escribir un mensaje nuevo (${KEYS.new})`}>
+    <Icon name="draft" /> Redactar <kbd>{KEYS.new}</kbd>
   </button>
 
   {#if app.accounts.length > 1}

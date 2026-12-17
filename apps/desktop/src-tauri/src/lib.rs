@@ -8,6 +8,8 @@
 
 mod attachments;
 mod commands;
+#[cfg(target_os = "macos")]
+mod menu;
 mod sync;
 
 use std::path::PathBuf;
@@ -61,7 +63,7 @@ fn open_external(url: &tauri::Url) {
 /// Crea la ventana principal. La ventana nunca sale de la aplicación: lo que
 /// apunte fuera se abre en el navegador del sistema.
 fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
-    tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+    let window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
         .title("Cuelebre")
         .inner_size(1440.0, 900.0)
         .min_inner_size(1100.0, 700.0)
@@ -75,13 +77,25 @@ fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
             }
             open_external(url);
             false
-        })
-        .build()?;
+        });
+    // En macOS no hay barra de título: los tres botones flotan sobre la
+    // cabecera, que les deja sitio y sirve para mover la ventana. Su centro
+    // queda a 25 puntos del borde, que va bien con todas las alturas que puede
+    // tener la cabecera (`--hh` en `tokens.css`).
+    #[cfg(target_os = "macos")]
+    let window = window
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(18.0, 27.0));
+    window.build()?;
     Ok(())
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build).on_menu_event(menu::on_event);
+    builder
         .setup(|app| {
             let path = database_path(app)?;
             let store = Store::open(&path)?;

@@ -6,6 +6,7 @@
   import { look } from '../lib/look.svelte';
   import { SCENES, THEMES, type ThemeKey } from '../lib/scene';
   import { ui } from '../lib/ui.svelte';
+  import { KEYS } from '../lib/shortcuts';
   import Icon from './Icon.svelte';
 
   type Cmd = { label: string; icon: string; key?: string; run: () => void };
@@ -31,10 +32,10 @@
         if (f.role === null || f.role === 'junk' || f.role === 'inbox') out.push({ label: `Mover ${about} a ${folderName(f)}`, icon: 'move', run: () => void app.moveTo(t, f) });
       }
     }
-    if (app.accounts.length) out.push({ label: 'Redactar un mensaje nuevo', icon: 'draft', key: 'C', run: () => compose.startNew() });
+    if (app.accounts.length) out.push({ label: 'Redactar un mensaje nuevo', icon: 'draft', key: KEYS.new, run: () => compose.startNew() });
     if (app.openThread && app.messages.length) {
-      out.push({ label: 'Responder', icon: 'reply', key: 'R', run: () => compose.respondLast('reply') });
-      out.push({ label: 'Responder a todos', icon: 'replyall', key: 'A', run: () => compose.respondLast('replyAll') });
+      out.push({ label: 'Responder', icon: 'reply', key: KEYS.reply, run: () => compose.respondLast('reply') });
+      out.push({ label: 'Responder a todos', icon: 'replyall', key: KEYS.replyAll, run: () => compose.respondLast('replyAll') });
       out.push({ label: 'Reenviar', icon: 'forward', key: 'F', run: () => compose.respondLast('forward') });
     }
     if (app.accounts.length) {
