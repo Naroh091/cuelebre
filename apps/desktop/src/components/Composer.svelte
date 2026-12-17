@@ -168,8 +168,7 @@
     border-top: 0;
   }
   h2 {
-    font: 600 19px/1.2 var(--serif);
-    letter-spacing: 0.005em;
+    font: 600 19px/1.2 var(--ui);
     margin-bottom: 10px;
   }
   .inline h2 {

@@ -68,7 +68,7 @@
     background: var(--bg2);
     display: grid;
     place-items: center;
-    font: 700 27px/1 var(--serif);
+    font: 700 27px/1 var(--ui);
     letter-spacing: -0.01em;
     font-variant-numeric: lining-nums;
     color: var(--ink);
@@ -92,7 +92,7 @@
     line-height: 1.2;
   }
   .cw b {
-    font: 600 14.5px var(--serif);
+    font: 600 14.5px var(--ui);
     color: var(--ink);
   }
   .cw > span {

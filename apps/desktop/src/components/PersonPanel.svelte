@@ -120,7 +120,7 @@
     min-width: 0;
   }
   h3 {
-    font: 600 18px var(--serif);
+    font: 600 18px var(--ui);
     overflow-wrap: anywhere;
   }
   .hero small {

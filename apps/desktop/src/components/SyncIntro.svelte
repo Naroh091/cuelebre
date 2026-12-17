@@ -63,8 +63,7 @@
     padding: 24px 26px 20px;
   }
   h2 {
-    font: 600 22px var(--serif);
-    letter-spacing: 0.005em;
+    font: 600 22px var(--ui);
     margin-bottom: 10px;
   }
   p {

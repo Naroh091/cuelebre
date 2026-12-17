@@ -123,8 +123,7 @@
     align-items: center;
   }
   h2 {
-    font: 600 18px var(--serif);
-    letter-spacing: 0.005em;
+    font: 600 18px var(--ui);
   }
   h3 {
     font: 600 12.5px var(--ui);

@@ -60,8 +60,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font: 600 19px var(--serif);
-    letter-spacing: 0.005em;
+    font: 600 19px var(--ui);
   }
   /* Sitio para los botones de la ventana en macOS: encima de la marca, o a su izquierda si la cabecera es baja */
   :global(:root[data-lights]) .brand {

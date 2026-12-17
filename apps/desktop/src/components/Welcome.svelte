@@ -51,8 +51,7 @@
     padding: 34px 38px 30px;
   }
   h1 {
-    font: 600 27px/1.2 var(--serif);
-    letter-spacing: 0.005em;
+    font: 600 27px/1.2 var(--ui);
     margin-bottom: 10px;
   }
   .lead {

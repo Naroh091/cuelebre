@@ -48,8 +48,7 @@
     padding: 18px 20px;
   }
   h2 {
-    font: 600 20px var(--serif);
-    letter-spacing: 0.005em;
+    font: 600 20px var(--ui);
     margin-bottom: 8px;
     overflow-wrap: anywhere;
   }
