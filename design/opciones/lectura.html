@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuelebre · Cabecera de lectura, tres propuestas</title>
+<style>
+/* Tokens de apps/desktop/src/styles, con el tema Pizarra */
+:root{
+  --ui:Seravek,'Segoe UI Variable Text','Segoe UI',Ubuntu,Cantarell,'Noto Sans',system-ui,sans-serif;
+  --serif:Optima,Candara,'URW Classico','Noto Sans Display','Segoe UI',sans-serif;
+  --h:215;--s:9%;--r1:6px;--r2:10px;--r3:14px;--ac2:#C2478F;
+  --acc:#2F3E50;--acc-ink:#fff;--acc-soft:#E1E6EC;--acc-text:#2F3E50;
+  --bg0:hsl(var(--h) var(--s) 91%);--bg1:hsl(var(--h) var(--s) 96%);--bg2:#fff;--bg3:hsl(var(--h) var(--s) 93%);
+  --ink:hsl(var(--h) 26% 12%);--ink2:hsl(var(--h) 15% 31%);--mut:hsl(var(--h) 11% 39%);
+  --line:hsl(var(--h) var(--s) 85%);--line2:hsl(var(--h) var(--s) 91.5%);--star:#d99a00;
+  --shadow:0 1px 2px rgba(23,26,38,.08),0 8px 28px rgba(23,30,50,.14);--shadow2:0 18px 60px rgba(15,20,35,.32);
+  --wash:#b9cfe0;color-scheme:light}
+:root[data-theme=dark]{
+  --acc:#B8C6D6;--acc-ink:#131B24;--acc-soft:#2C3541;--acc-text:#C8D4E1;
+  --bg0:hsl(var(--h) var(--s) 7.5%);--bg1:hsl(var(--h) var(--s) 11.5%);--bg2:hsl(var(--h) var(--s) 15%);--bg3:hsl(var(--h) var(--s) 19%);
+  --ink:hsl(var(--h) 20% 94%);--ink2:hsl(var(--h) 14% 82%);--mut:hsl(var(--h) 12% 69%);
+  --line:hsl(var(--h) var(--s) 25%);--line2:hsl(var(--h) var(--s) 19.5%);
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 28px rgba(0,0,0,.45);--shadow2:0 18px 60px rgba(0,0,0,.65);
+  --wash:#2d4258;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:13.5px/1.45 var(--ui);color:var(--ink);background:var(--bg0);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;border-radius:var(--r1);cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+h1,h2,p,ul,figure{margin:0;padding:0}ul{list-style:none}
+svg.i{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+.sp{flex:1}
+
+/* Barra de la maqueta: no es parte de la app */
+.mock{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:9px 16px;background:#14181e;color:#dfe5ec;flex:none;font-size:13px}
+.mock a{color:inherit}
+.mock fieldset{border:0;margin:0;padding:0;display:flex;align-items:center;gap:6px}
+.mock legend{float:left;color:#9fabb9;padding:0}
+.mock label{padding:3px 10px;border-radius:999px;background:#262d36;cursor:pointer}
+.mock label:has(:checked){background:#dfe5ec;color:#14181e;font-weight:600}
+.mock label:has(:focus-visible){outline:2px solid #fff;outline-offset:1px}
+.mock input{position:absolute;opacity:0;pointer-events:none}
+.why{padding:8px 16px;background:#1c222a;color:#c3ccd6;flex:none;font-size:13px;min-height:37px}
+.why b{color:#fff;font-weight:600}
+
+/* Espacio de trabajo recortado */
+.work{flex:1;min-height:0;display:flex;padding:14px;background:radial-gradient(900px 340px at 92% -8%,var(--wash),transparent 70%),var(--bg0)}
+.panel{flex:1;min-width:0;display:flex;border-radius:var(--r3);overflow:hidden;background:var(--bg1)}
+.list{width:300px;flex:none;padding:10px 8px;overflow:hidden}
+.row{display:grid;grid-template-columns:32px minmax(0,1fr);gap:0 10px;padding:11px 8px 11px 6px;border-radius:8px;position:relative;color:var(--ink2)}
+.row.sel{background:var(--acc-soft)}
+.row+.row::before{content:'';position:absolute;top:0;left:48px;right:8px;height:1px;background:var(--line)}
+.row p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row small{color:var(--mut);font-size:12px}
+.av{display:grid;place-items:center;border-radius:50%;background:var(--acc-soft);color:var(--acc-text);font-weight:700;flex:none;width:32px;height:32px;font-size:11.5px;letter-spacing:.02em}
+.row.sel .av{background:var(--bg2)}
+@media(max-width:1020px){.list{display:none}}
+
+.reader{flex:1;min-width:0;background:var(--bg2);display:flex;flex-direction:column;position:relative;container:lec/inline-size}
+.scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+
+/* Piezas comunes */
+.ib{display:inline-grid;place-items:center;width:32px;height:32px;color:var(--ink2);flex:none}
+.ib:hover{background:var(--bg3);color:var(--ink)}
+.ib.on{color:var(--star)}.ib.on svg{fill:currentColor}
+.btn{display:inline-flex;align-items:center;gap:7px;padding:6px 13px;border-radius:var(--r1);border:1px solid var(--line);font-weight:500;white-space:nowrap;background:var(--bg2)}
+.btn:hover{border-color:var(--mut)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+.tools{display:flex;align-items:center;gap:2px}
+.vs{width:1px;height:18px;background:var(--line);margin:0 6px}
+.subj{font:600 25px/1.22 var(--serif);letter-spacing:.005em;text-wrap:balance;overflow-wrap:anywhere}
+.name{font-weight:600;font-size:15.5px}
+.mail,.to,.date{color:var(--mut)}
+.mail{overflow-wrap:anywhere}
+.box{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.box i{width:8px;height:8px;border-radius:50%;background:var(--ac2)}
+.date{white-space:nowrap;font-variant-numeric:tabular-nums}
+.letter{font-size:15px;line-height:1.62;overflow-wrap:anywhere}
+.letter p+p{margin-top:1em}
+.letter .sig{color:var(--ink2)}
+.older{margin-top:26px;border-top:1px solid var(--line)}
+.old{display:flex;width:100%;text-align:left;gap:12px;align-items:center;padding:11px 0;border-radius:0}
+.old+.old{border-top:1px solid var(--line2)}
+.old:hover{background:var(--bg1)}
+.old b{font-weight:600}.old span.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut)}
+.old b{color:var(--ink);margin-right:6px}
+
+/* Vistas previas de adjuntos */
+.pv{display:block;width:100%;height:100%;background:#fff;overflow:hidden}
+.pv svg{display:block;width:100%;height:100%}
+.att{text-align:left;display:block;width:100%;min-width:0;border-radius:var(--r2)}
+.att .th{display:block;border-radius:8px;overflow:hidden;box-shadow:0 0 0 1px var(--line);background:var(--bg3);transition:box-shadow .15s}
+.att:hover .th{box-shadow:0 0 0 2px var(--acc)}
+.att .fn{display:block;margin-top:6px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att .fs{display:block;color:var(--mut);font-size:12px}
+.athead{display:flex;align-items:center;gap:8px;color:var(--ink2)}
+.athead button{color:var(--acc-text);padding:2px 6px;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
+.athead button:hover{text-decoration-color:currentColor}
+
+/* 1. Tira: todo en orden, adjuntos a la vista antes del texto */
+.v1 .bar{padding:10px 18px;flex:none}
+.v1 .scroll{padding:10px 26px 30px}
+.v1 .from{display:flex;gap:14px;align-items:center;margin:16px 0 18px}
+.v1 .from .av{width:52px;height:52px;font-size:17px}
+.v1 .from>div{flex:1;min-width:0}
+.v1 .strip{display:flex;gap:14px;overflow-x:auto;padding:2px 2px 8px;margin:10px -2px 0;scrollbar-width:thin}
+.v1 .strip .att{width:158px;flex:none}.v1 .strip .th{height:112px}
+.v1 .ats{padding:14px 0 12px;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2);margin-bottom:20px}
+.v1.solo .strip .att{display:flex;gap:16px;width:auto;align-items:center}
+.v1.solo .strip .th{width:158px;flex:none}
+
+/* 2. Margen: asunto y acciones comparten línea; adjuntos en columna al lado */
+.v2 .head{display:flex;gap:18px;align-items:flex-start;padding:18px 20px 0 26px;flex:none}
+.v2 .head .subj{flex:1;min-width:0;font-size:23px;padding-top:2px}
+.v2 .scroll{padding:14px 26px 30px}
+.v2 .from{display:flex;gap:14px;align-items:center;padding-bottom:16px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.v2 .from .av{width:44px;height:44px;font-size:15px}
+.v2 .from>div{flex:1;min-width:0}
+.v2 .two{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+.v2.has .two{grid-template-columns:minmax(0,1fr) 196px}
+.v2 .ats{border-left:1px solid var(--line);padding-left:22px}
+.v2 .ats .att{margin-top:14px;width:100%}.v2 .ats .th{height:124px}
+.v2 .ats .athead{flex-wrap:wrap;gap:2px 8px}.v2 .ats .athead button{padding-left:0}
+@container lec (max-width:760px){
+  .v2.has .two{grid-template-columns:minmax(0,1fr)}
+  .v2 .ats{order:-1;border-left:0;padding-left:0}
+  .v2 .ats ul{display:flex;gap:12px;overflow-x:auto;padding:2px}.v2 .ats li{width:140px;flex:none}.v2 .ats .th{height:96px}
+  .v2 .head{flex-direction:column-reverse;gap:8px}}
+
+/* 3. Membrete: la persona manda, la fecha es un matasellos y las acciones van en una barra flotante */
+.v3 .scroll{padding:0 0 96px}
+.v3 .mem{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:2px 20px;padding:26px 26px 22px 30px;background:linear-gradient(to bottom,color-mix(in srgb,var(--wash) 42%,var(--bg2)),var(--bg2))}
+.v3 .mem .av{width:72px;height:72px;font-size:23px;background:var(--bg2);box-shadow:0 0 0 1px var(--line);grid-row:1/3}
+.v3 .who{font:600 22px/1.2 var(--serif);align-self:end}
+.v3 .who+p{align-self:start}
+.v3 .stamp{grid-row:1/3;grid-column:3;color:var(--acc-text);width:172px;height:84px;align-self:center}
+.v3 .stamp text{font-family:var(--serif);fill:currentColor;text-anchor:middle}
+.v3 .subj{padding:0 30px;font-size:27px}
+.v3 .letter{padding:16px 30px 0}
+.v3 .ats{margin:26px 30px 0}
+.v3 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:10px}
+.v3 .grid .th{height:118px}
+.v3 .grid li:first-child{grid-column:span 2;grid-row:span 2}
+.v3 .grid li:first-child .th{height:290px}
+.v3.solo .grid{grid-template-columns:minmax(0,320px)}.v3.solo .grid li:first-child{grid-column:auto;grid-row:auto}
+.v3 .older{margin:26px 30px 0}
+.v3 .dock{position:absolute;left:50%;bottom:18px;translate:-50% 0;display:flex;align-items:center;gap:2px;padding:6px;border-radius:999px;background:var(--bg2);box-shadow:0 0 0 1px var(--line),var(--shadow)}
+.v3 .dock .ib{border-radius:50%;width:34px;height:34px}.v3 .dock .btn{border-radius:999px;padding:7px 16px}
+@container lec (max-width:680px){
+  .v3 .stamp{display:none}.v3 .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.v3 .grid li:first-child .th{height:220px}}
+.v3 .narrow{display:none}
+@container lec (max-width:680px){.v3 .narrow{display:block}}
+
+/* Vista rápida */
+.ql{position:absolute;inset:0;background:var(--bg1);display:flex;flex-direction:column;z-index:3}
+.ql header{display:flex;align-items:center;gap:8px;padding:10px 14px 10px 20px;border-bottom:1px solid var(--line)}
+.ql header div{flex:1;min-width:0}.ql header b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ql .st{flex:1;min-height:0;display:flex;align-items:center;gap:12px;padding:20px 14px}
+.ql .st figure{flex:1;height:100%;display:grid;place-items:center;min-width:0}
+.ql .st .pv{width:auto;height:100%;max-width:100%;aspect-ratio:var(--ar);border-radius:6px;box-shadow:var(--shadow2)}
+.toast{position:fixed;bottom:20px;left:50%;translate:-50% 0;background:#14181e;color:#fff;padding:8px 14px;border-radius:8px;z-index:9}
+</style>
+</head>
+<body>
+<form class="mock" aria-label="Controles de la maqueta">
+  <fieldset data-k="v"><legend>Propuesta</legend>
+    <label><input type="radio" name="v" value="1" checked>1 · Tira</label><label><input type="radio" name="v" value="2">2 · Al margen</label><label><input type="radio" name="v" value="3">3 · Membrete</label></fieldset>
+  <fieldset><legend>Adjuntos</legend>
+    <label><input type="radio" name="a" value="5" checked>Varios</label><label><input type="radio" name="a" value="1">Uno</label><label><input type="radio" name="a" value="0">Ninguno</label></fieldset>
+  <fieldset><legend>Buzones</legend>
+    <label><input type="radio" name="b" value="2" checked>Varios</label><label><input type="radio" name="b" value="1">Solo uno</label></fieldset>
+  <fieldset><legend>Asunto</legend>
+    <label><input type="radio" name="s" value="c" checked>Corto</label><label><input type="radio" name="s" value="l">Largo</label></fieldset>
+  <fieldset><legend>Tema</legend>
+    <label><input type="radio" name="t" value="light" checked>Claro</label><label><input type="radio" name="t" value="dark">Oscuro</label></fieldset>
+</form>
+<p class="why" id="why"></p>
+<div class="work"><div class="panel">
+  <aside class="list" id="list" aria-hidden="true"></aside>
+  <article class="reader" id="reader" aria-label="Lectura"></article>
+</div></div>
+
+<script>
+const IC={reply:'M10 6l-6 6 6 6M4 12h10a6 6 0 016 6v1',replyall:'M8 6l-6 6 6 6M13 6l-6 6 6 6M7 12h8a6 6 0 016 6v1',forward:'M14 6l6 6-6 6M20 12H10a6 6 0 00-6 6v1',archive:'M3 5h18v4H3zM5 9v10h14V9M10 13h4',trash:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',move:'M3 6h6l2 2h10v11H3zM10 14h6M14 11l3 3-3 3',mail:'M3 6h18v12H3zM3 7l9 7 9-7',star:'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9 6.8 19.700l1-5.900L3.500 9.700l5.900-.800z',more:'M6 12h.01M12 12h.01M18 12h.01',clip:'M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.500 3.500 0 015 5l-8.500 8.500a2 2 0 01-3-3L14 7',x:'M6 6l12 12M18 6L6 18',prev:'M15 6l-6 6 6 6',next:'M9 6l6 6-6 6'};
+const ic=(n,s=17)=>`<svg class="i" viewBox="0 0 24 24" width="${s}" height="${s}" aria-hidden="true"><path d="${IC[n]}"${n==='more'?' stroke-width="3"':''}/></svg>`;
+const ib=(n,l)=>`<button class="ib${n==='star'&&S.star?' on':''}" data-act="${n}" aria-label="${l}" title="${l}">${ic(n)}</button>`;
+
+/* Dibujos que hacen de vista previa. slice: se recorta por arriba en la miniatura */
+const lines=(x,y,w,n,g=9)=>Array.from({length:n},(_,i)=>`<rect x="${x}" y="${y+i*g}" width="${i===n-1?w*.55:w-(i*37%11)}" height="3" rx="1.5" fill="#b9c0c9"/>`).join('');
+const P={
+ pdf:`<rect width="210" height="297" fill="#fff"/><rect x="20" y="20" width="30" height="20" rx="2" fill="#2f5d46"/><path d="M22 38l13-13 13 13" stroke="#fff" stroke-width="2" fill="none"/><text x="58" y="30" font-size="10" font-weight="700" fill="#222" font-family="Optima,sans-serif">Contrato de obra</text><text x="58" y="40" font-size="6.500" fill="#666" font-family="sans-serif">Tejados Narcea · ref. 2026-031</text>${lines(20,58,170,6)}${lines(20,122,170,5)}<rect x="20" y="180" width="170" height="38" fill="#f1f4f2"/>${lines(28,188,120,3)}<path d="M28 262c8-14 12 8 18-4s8 8 16-2 10 4 20-2" stroke="#26407a" stroke-width="1.600" fill="none"/><path d="M20 270h74M116 270h74" stroke="#888"/><text x="116" y="280" font-size="6" fill="#777" font-family="sans-serif">Firma del cliente</text>`,
+ foto:`<defs><linearGradient id="c1" x2="0" y2="1"><stop stop-color="#7fb2d6"/><stop offset="1" stop-color="#e6eef0"/></linearGradient></defs><rect width="320" height="240" fill="url(#c1)"/><path d="M0 150l70-50 60 40 80-70 110 80v90H0z" fill="#6d8f76"/><path d="M50 160l110-70 110 70z" fill="#a5492f"/><path d="M70 148h180M88 136h144M107 124h106M126 112h68" stroke="#7c3321" stroke-width="3"/><path d="M196 100l22 14-14 20-20-8z" fill="#3b2a24"/><rect x="66" y="160" width="188" height="80" fill="#efe6d4"/><rect x="96" y="180" width="34" height="34" fill="#4b6a80"/><rect x="180" y="178" width="36" height="62" fill="#6a4a34"/>`,
+ foto2:`<rect width="320" height="240" fill="#cfd9de"/><path d="M0 0h320v70L0 130z" fill="#93432c"/><path d="M0 100l320-60M0 72l320-60M0 44L240 0" stroke="#6f2f1e" stroke-width="5"/><path d="M0 130l320-60v16L0 148z" fill="#5d6b73"/><path d="M210 92c10 30-6 50 4 148" stroke="#7d8f86" stroke-width="10" fill="none" opacity=".6"/><rect y="148" width="320" height="92" fill="#e9dfca" opacity=".7"/><path d="M60 148l14 30-8 22 12 40" stroke="#8d8069" stroke-width="2.500" fill="none"/>`,
+ hoja:`<rect width="300" height="210" fill="#fff"/><rect width="300" height="20" fill="#e3efe7"/>${[['Partida','Uds.','Importe'],['Retirada de teja','1','1.150,00'],['Impermeabilizado','84 m²','2.940,00'],['Teja curva','1.900','3.230,00'],['Canalones','22 m','786,00'],['Andamio','12 días','960,00'],['Total','','9.066,00']].map((r,i)=>`<g font-family="sans-serif" font-size="11" fill="${i===0||i===6?'#1d4a33':'#444'}" font-weight="${i===0||i===6?700:400}"><text x="10" y="${14+i*27}">${r[0]}</text><text x="160" y="${14+i*27}">${r[1]}</text><text x="290" y="${14+i*27}" text-anchor="end">${r[2]}</text></g><path d="M0 ${20+i*27}h300" stroke="#dde3df"/>`).join('')}<path d="M150 0v210M215 0v210" stroke="#dde3df"/>`,
+ zip:`<rect width="300" height="210" fill="#eef0f3"/>${['planta-cubierta.dwg','seccion-a.dwg','seccion-b.dwg','detalle-alero.pdf','leeme.txt'].map((n,i)=>`<rect x="24" y="${22+i*34}" width="16" height="20" rx="2" fill="#fff" stroke="#9aa5b1"/><text x="52" y="${37+i*34}" font-size="13" fill="#4a5561" font-family="sans-serif">${n}</text>`).join('')}`};
+const VB={pdf:[210,297],foto:[320,240],foto2:[320,240],hoja:[300,210],zip:[300,210]};
+const pv=(k,full)=>`<span class="pv" style="--ar:${VB[k][0]}/${VB[k][1]}"><svg viewBox="0 0 ${VB[k].join(' ')}" preserveAspectRatio="${full?'xMidYMid meet':'xMidYMin slice'}" aria-hidden="true">${P[k]}</svg></span>`;
+const FILES=[['pdf','Contrato-tejado.pdf','PDF, 2 páginas, 214 KB'],['foto','cubierta-norte.jpg','Foto, 2,1 MB'],['foto2','alero-grieta.jpg','Foto, 1,8 MB'],['hoja','Presupuesto-v3.xlsx','Hoja de cálculo, 38 KB'],['zip','planos.zip','5 archivos, 6,4 MB']];
+const S={v:'1',a:'5',b:'2',s:'c',t:'light',star:true,ql:null};
+const ats=()=>FILES.slice(0,+S.a);
+const att=(f,i)=>`<li><button class="att" data-ql="${i}" aria-label="Ver ${f[1]}"><span class="th">${pv(f[0])}</span><span><span class="fn">${f[1]}</span><span class="fs">${f[2]}</span></span></button></li>`;
+const atHead=()=>`<div class="athead">${ic('clip',15)}<span>${S.a==='1'?'1 adjunto':S.a+' adjuntos, 10,6 MB'}</span><button data-toast="Guardaría ${S.a==='1'?'el adjunto':'los adjuntos'} en Descargas">${S.a==='1'?'Guardar':'Guardar todos'}</button></div>`;
+const subj=()=>S.s==='c'?'Contrato para el tejado del taller':'Contrato para el tejado del taller, calle del Molino 14, con las mediciones corregidas y el presupuesto actualizado de andamios (ref. 2026-031)';
+/* Con un solo buzón, «Para ti» basta. Con varios, se dice en cuál ha entrado. */
+const to=()=>S.b==='1'?'Para ti y Marcos Vega':`Para ti <span class="box">(buzón <i></i>ana@taller.example)</span> y Marcos Vega`;
+const LET=`<p>Hola, Ana:</p><p>Te mando el contrato con las mediciones que tomamos el lunes. He corregido la superficie de la cara norte, que eran 84 m² y no 78, y por eso cambia el presupuesto.</p><p>En las fotos verás la grieta del alero. No es urgente, pero conviene arreglarla a la vez, mientras está puesto el andamio. Ya va incluida en el precio.</p><p>Si estás de acuerdo, devuélveme firmadas las dos páginas y reservo la semana del 11 de enero.</p><p class="sig">Un saludo,<br>Elena Prado<br>Tejados Narcea</p>`;
+const OLD=`<section class="older" aria-label="Mensajes anteriores">${[['AP','Tú','Perfecto, el lunes a las 10 estoy allí. El acceso es por la puerta de atrás.','vie, 12:20'],['EP','Elena Prado','Buenos días, Ana: ¿te vendría bien que pasemos el lunes a medir?','vie, 9:05']].map(o=>`<button class="old" data-toast="Desplegaría este mensaje"><span class="av">${o[0]}</span><span class="t"><b>${o[1]}</b>${o[2]}</span><span class="date">${o[3]}</span></button>`).join('')}</section>`;
+const WHY={1:'<b>Tira.</b> El orden de siempre, más limpio: acciones arriba, asunto, remitente con avatar de 52 px y los adjuntos como miniaturas antes del texto. El mensaje usa todo el ancho.',2:'<b>Al margen.</b> El asunto y las acciones comparten línea, así que el texto empieza antes. Los adjuntos acompañan al mensaje en una columna; si el panel es estrecho, pasan a una tira.',3:'<b>Membrete.</b> Manda la persona, como en una carta. La fecha es un matasellos con la onda del cuélebre, los adjuntos van al pie y las acciones quedan siempre a mano en una barra flotante.'};
+
+function render(){
+ const has=S.a!=='0',cls=`${has?'has':''} ${S.a==='1'?'solo':''}`,r=document.getElementById('reader'),st=r.querySelector('.scroll')?.scrollTop||0;
+ document.documentElement.dataset.theme=S.t;document.getElementById('why').innerHTML=WHY[S.v];
+ const org=ib('archive','Archivar')+ib('trash','Enviar a la papelera')+ib('move','Mover a una carpeta'),mk=ib('mail','Marcar como no leído')+ib('star','Destacar');
+ const body={
+ 1:()=>`<div class="tools bar"><button class="btn pri" data-act="reply">${ic('reply',16)}Responder</button>${ib('replyall','Responder a todos')}${ib('forward','Reenviar')}<span class="sp"></span>${org}<span class="vs"></span>${mk}${ib('more','Más acciones')}</div>
+  <div class="scroll"><h1 class="subj">${subj()}</h1><div class="from"><span class="av" aria-hidden="true">EP</span><div><p><span class="name">Elena Prado</span> <span class="mail">elena@tejadosnarcea.example</span></p><p class="to">${to()}</p></div><time class="date">Hoy, 13:41</time></div>
+  ${has?`<section class="ats" aria-label="Adjuntos">${atHead()}<ul class="strip">${ats().map(att).join('')}</ul></section>`:''}<div class="letter">${LET}</div>${OLD}</div>`,
+ 2:()=>`<div class="head"><h1 class="subj">${subj()}</h1><div class="tools">${org}${ib('star','Destacar')}${ib('more','Más acciones')}<span class="vs"></span>${ib('forward','Reenviar')}${ib('replyall','Responder a todos')}<button class="btn pri" data-act="reply" style="margin-left:4px">${ic('reply',16)}Responder</button></div></div>
+  <div class="scroll"><div class="from"><span class="av" aria-hidden="true">EP</span><div><p><span class="name">Elena Prado</span> <span class="mail">elena@tejadosnarcea.example</span></p><p class="to">${to()}</p></div><time class="date">Hoy, 13:41</time></div>
+  <div class="two"><div class="letter">${LET}</div>${has?`<section class="ats" aria-label="Adjuntos">${atHead()}<ul>${ats().map(att).join('')}</ul></section>`:''}</div>${OLD}</div>`,
+ 3:()=>`<div class="scroll"><header class="mem"><span class="av" aria-hidden="true">EP</span><p class="who">Elena Prado</p><p><span class="mail">elena@tejadosnarcea.example</span><br><span class="to">${to()}</span><br><span class="date narrow">Hoy, 13:41</span></p>
+  <svg class="stamp" viewBox="0 0 172 84" role="img" aria-label="Hoy, 17 de diciembre, 13:41"><g fill="none" stroke="currentColor" stroke-width="1.600"><circle cx="130" cy="42" r="38"/><circle cx="130" cy="42" r="33" stroke-width=".8"/>${[26,36,46,56].map(y=>`<path d="M4 ${y}q11-11 22 0t22 0 22 0 20 0"/>`).join('')}</g><text x="130" y="30" font-size="11">Hoy</text><text x="130" y="48" font-size="18" font-weight="700">17 dic</text><text x="130" y="63" font-size="12">13:41</text></svg></header>
+  <h1 class="subj">${subj()}</h1><div class="letter">${LET}</div>${has?`<section class="ats" aria-label="Adjuntos">${atHead()}<ul class="grid">${ats().map(att).join('')}</ul></section>`:''}${OLD}</div>
+  <div class="dock" role="toolbar" aria-label="Acciones"><button class="btn pri" data-act="reply">${ic('reply',16)}Responder a Elena</button>${ib('replyall','Responder a todos')}${ib('forward','Reenviar')}<span class="vs"></span>${org}<span class="vs"></span>${mk}</div>`};
+ r.className=`reader v${S.v} ${cls}`;r.innerHTML=body[S.v]()+quick();
+ const sc=r.querySelector('.scroll');if(sc)sc.scrollTop=st;
+ if(S.ql!==null)r.querySelector('[data-close]').focus();
+}
+function quick(){if(S.ql===null)return'';const f=ats()[S.ql],n=ats().length;
+ return`<div class="ql" role="dialog" aria-modal="true" aria-label="Vista rápida de ${f[1]}"><header><div><b>${f[1]}</b><span class="mail">${f[2]}${n>1?` (${S.ql+1} de ${n})`:''}</span></div><button class="btn" data-toast="Guardaría ${f[1]}">Guardar</button><button class="btn" data-toast="Lo abriría con la aplicación del sistema">Abrir</button><button class="ib" data-close aria-label="Cerrar" title="Cerrar (Esc)">${ic('x')}</button></header><div class="st">${n>1?`<button class="ib" data-go="-1" aria-label="Anterior">${ic('prev',22)}</button>`:''}<figure>${pv(f[0],true)}</figure>${n>1?`<button class="ib" data-go="1" aria-label="Siguiente">${ic('next',22)}</button>`:''}</div></div>`}
+let tt;function toast(x){document.querySelector('.toast')?.remove();const d=document.createElement('div');d.className='toast';d.setAttribute('role','status');d.textContent=x;document.body.append(d);clearTimeout(tt);tt=setTimeout(()=>d.remove(),2200)}
+function closeQl(){const i=S.ql;S.ql=null;render();document.querySelector(`[data-ql="${i}"]`)?.focus()}
+const go=d=>{const n=ats().length;S.ql=(S.ql+d+n)%n;render()};
+document.querySelector('.mock').addEventListener('change',e=>{S[e.target.name]=e.target.value;S.ql=null;render()});
+document.getElementById('reader').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.ql!==undefined){S.ql=+d.ql;render()}else if(d.close!==undefined)closeQl();else if(d.go)go(+d.go);else if(d.toast)toast(d.toast);else if(d.act==='star'){S.star=!S.star;render()}else if(d.act)toast(`${b.getAttribute('aria-label')||b.textContent.trim()}: solo en la maqueta`)});
+addEventListener('keydown',e=>{if(S.ql===null)return;if(e.key==='Escape')closeQl();else if(e.key==='ArrowRight'&&ats().length>1)go(1);else if(e.key==='ArrowLeft'&&ats().length>1)go(-1)});
+document.getElementById('list').innerHTML=[['EP','Elena Prado','Contrato para el tejado del taller','Te mando el contrato con las mediciones…',1],['BC','Bea Castro','Fecha de lanzamiento','Perfecto. ¿Nos das el visto bueno?'],['EN','Envíos Nalón','Tu pedido 48213 está en camino','El teclado ha salido de nuestro almacén'],['LH','La Hoja del Lunes','Diez años de correo lento','Esta semana hablamos de buzones'],['DR','Diana Rey','¿Comemos el viernes?','¿Te apuntas a las 14:00?'],['JM','José Muñoz','Presupuesto de la reforma','Va adjunto, con suelo de madera']].map(r=>`<div class="row${r[4]?' sel':''}"><span class="av">${r[0]}</span><div><p>${r[1]}</p><p>${r[2]}</p><p><small>${r[3]}</small></p></div></div>`).join('');
+/* Enlace directo: lectura.html#v=2&t=dark */
+for(const[k,v]of new URLSearchParams(location.hash.slice(1)))if(k in S){const i=document.querySelector(`[name="${k}"][value="${v}"]`);if(i){i.checked=true;S[k]=v}else if(k==='ql')S.ql=+v}
+render();
+</script>
+</body>
+</html>
