@@ -794,3 +794,34 @@ async fn a_first_sync_reports_progress_starting_with_the_inbox() {
     assert!(seen.is_empty(), "{seen:?}");
     session.logout().await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn a_message_can_be_fetched_whole_without_marking_it_seen() {
+    let user = unique_user("descarga");
+    let raw = cuelebre_testkit::to_crlf(
+        &std::fs::read(
+            cuelebre_testkit::fixture_paths()
+                .unwrap()
+                .into_iter()
+                .find(|path| path.ends_with("03-adjunto.eml"))
+                .unwrap(),
+        )
+        .unwrap(),
+    );
+    Imap::login(&user)
+        .unwrap()
+        .append("INBOX", "", None, &raw)
+        .unwrap();
+    let mut session = ImapSession::connect(&config(&user, Security::Tls))
+        .await
+        .unwrap();
+    let fetched = session.fetch_raw("INBOX", 1).await.unwrap().unwrap();
+    let missing = session.fetch_raw("INBOX", 99).await.unwrap();
+    session.logout().await.unwrap();
+    assert!(missing.is_none());
+    let contents = cuelebre_core::mime::attachment_contents(&fetched);
+    assert_eq!(contents, cuelebre_core::mime::attachment_contents(&raw));
+    assert!(!contents.is_empty());
+    assert!(!server_flags(&user, "INBOX", 1).contains("\\Seen"));
+}

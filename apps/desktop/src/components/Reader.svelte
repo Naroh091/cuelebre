@@ -2,15 +2,15 @@
   // Lectura del hilo abierto, con las acciones que hoy existen de verdad.
   import { app } from '../lib/app.svelte';
   import { compose } from '../lib/compose.svelte';
-  import { accountColor, folderIcon, folderName } from '../lib/format';
+  import { folderIcon, folderName } from '../lib/format';
   import { look } from '../lib/look.svelte';
   import { ui } from '../lib/ui.svelte';
   import Composer from './Composer.svelte';
   import Icon from './Icon.svelte';
   import MessageView from './MessageView.svelte';
+  import QuickLook from './QuickLook.svelte';
 
   const t = $derived(app.openThread);
-  const account = $derived(t ? app.account(t.accountId) : null);
   // app.messages sigue en orden cronológico; solo se invierte al pintar.
   const shown = $derived(look.look.order === 'recent' ? [...app.messages].reverse() : app.messages);
   const replyFirst = $derived(look.look.order === 'recent');
@@ -27,6 +27,15 @@
         .map((f) => ({ label: folderName(f), icon: folderIcon(f), run: () => void app.moveTo(thread, f) })),
       'Mover a',
     );
+  }
+
+  function moreMenu(e: MouseEvent) {
+    const thread = t;
+    if (!thread) return;
+    ui.openMenu(e.currentTarget as HTMLElement, [
+      { label: 'Marcar como no leído', icon: 'mail', hint: 'U', run: () => void app.toggleSeen(thread) },
+      { label: app.personOpen ? 'Ocultar la ficha de la persona' : 'Ver la ficha de la persona', icon: 'user', run: () => (app.personOpen = !app.personOpen) },
+    ]);
   }
 </script>
 
@@ -47,30 +56,23 @@
       <p>Muévete por la lista con <kbd>J</kbd> y <kbd>K</kbd> o con las flechas, y abre con <kbd>Intro</kbd>.</p>
     </div>
   {:else}
-    <div class="rtools" role="toolbar" aria-label="Acciones sobre la conversación">
-      <button class="btn sm pri" onclick={() => compose.respondLast('reply')} title="Responder (R)"><Icon name="reply" /> Responder</button>
-      <button class="ib" onclick={() => compose.respondLast('replyAll')} aria-label="Responder a todos" title="Responder a todos (A)"><Icon name="replyall" /></button>
-      <button class="ib" onclick={() => compose.respondLast('forward')} aria-label="Reenviar" title="Reenviar (F)"><Icon name="forward" /></button>
-      <span class="sep"></span>
-      <button class="ib" onclick={() => app.archive(t)} disabled={!app.archiveFolder(t.accountId)} aria-label="Archivar" title="Archivar (E)"><Icon name="archive" /></button>
-      <button class="ib" onclick={() => app.trash(t)} aria-label="Enviar a la papelera" title="Enviar a la papelera (#)"><Icon name="trash" /></button>
-      <button class="ib" onclick={moveMenu} aria-haspopup="menu" aria-label="Mover a una carpeta" title="Mover a una carpeta (V)" id="movebtn"><Icon name="move" /></button>
-      <span class="sep"></span>
-      <button class="ib" onclick={() => app.toggleSeen(t)} aria-label="Marcar como no leído" title="Marcar como no leído (U)"><Icon name="mail" /></button>
-      <button class="ib star" onclick={() => app.toggleFlag(t)} aria-pressed={t.flaggedCount > 0} aria-label={t.flaggedCount > 0 ? 'Quitar de destacados' : 'Destacar'} title="Destacar (S)">
-        <Icon name="star" filled={t.flaggedCount > 0} />
-      </button>
-      <span class="sp"></span>
-      <button class="ib" onclick={() => (app.personOpen = !app.personOpen)} aria-pressed={app.personOpen} aria-label="Ver la ficha de la persona" title="Ficha de la persona"><Icon name="user" /></button>
-    </div>
-    <div class="rbody scroll">
+    <header class="rhead">
       <h1 class="rsubj">{t.subject || '(sin asunto)'}</h1>
-      {#if account}
-        <p class="meta">
-          <i class="acc-dot" style:--dot={accountColor(app.accountIndex(t.accountId))}></i>{account.email}
-          <span>· {t.messageCount} {t.messageCount === 1 ? 'mensaje' : 'mensajes'}</span>
-        </p>
-      {/if}
+      <div class="rtools" role="toolbar" aria-label="Acciones sobre la conversación">
+        <button class="ib" onclick={() => app.archive(t)} disabled={!app.archiveFolder(t.accountId)} aria-label="Archivar" title="Archivar (E)"><Icon name="archive" /></button>
+        <button class="ib" onclick={() => app.trash(t)} aria-label="Enviar a la papelera" title="Enviar a la papelera (#)"><Icon name="trash" /></button>
+        <button class="ib" onclick={moveMenu} aria-haspopup="menu" aria-label="Mover a una carpeta" title="Mover a una carpeta (V)" id="movebtn"><Icon name="move" /></button>
+        <button class="ib star" onclick={() => app.toggleFlag(t)} aria-pressed={t.flaggedCount > 0} aria-label={t.flaggedCount > 0 ? 'Quitar de destacados' : 'Destacar'} title="Destacar (S)">
+          <Icon name="star" filled={t.flaggedCount > 0} />
+        </button>
+        <button class="ib" onclick={moreMenu} aria-haspopup="menu" aria-label="Más acciones" title="Más acciones"><Icon name="dots" /></button>
+        <span class="sep"></span>
+        <button class="ib" onclick={() => compose.respondLast('forward')} aria-label="Reenviar" title="Reenviar (F)"><Icon name="forward" /></button>
+        <button class="ib" onclick={() => compose.respondLast('replyAll')} aria-label="Responder a todos" title="Responder a todos (A)"><Icon name="replyall" /></button>
+        <button class="btn pri" onclick={() => compose.respondLast('reply')} title="Responder (R)"><Icon name="reply" /> Responder</button>
+      </div>
+    </header>
+    <div class="rbody scroll">
       {#if app.messagesLoading}
         <p class="state" role="status"><Icon name="sync" size={14} spin /> Cargando mensajes…</p>
       {:else if app.messagesError}
@@ -92,6 +94,7 @@
         {/if}
       {/if}
     </div>
+    <QuickLook />
   {/if}
 </article>
 
@@ -102,16 +105,21 @@
     display: flex;
     flex-direction: column;
     background-color: var(--bg2);
+    position: relative;
+    container: lectura / inline-size;
+  }
+  .rhead {
+    display: flex;
+    align-items: flex-start;
+    gap: 18px;
+    padding: 16px 18px 4px 26px;
+    flex: none;
   }
   .rtools {
     display: flex;
     align-items: center;
     gap: 2px;
-    padding: 8px 12px 2px;
     flex: none;
-  }
-  .sp {
-    flex: 1;
   }
   .sep {
     width: 1px;
@@ -125,20 +133,16 @@
   }
   .rbody {
     flex: 1;
-    padding: 12px 22px 26px;
+    padding: 4px 26px 26px;
   }
   .rsubj {
-    font: 600 23px/1.2 var(--serif);
-    letter-spacing: 0.005em;
-    margin-bottom: 8px;
-  }
-  .meta {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--mut);
-    font-size: 12.5px;
-    margin-bottom: 10px;
+    flex: 1;
+    min-width: 0;
+    font: 600 21px/1.28 var(--subject);
+    letter-spacing: -0.005em;
+    padding-top: 2px;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
   }
   .state {
     display: flex;
@@ -177,10 +181,25 @@
     flex-direction: column;
   }
   .rtools .btn {
-    margin-right: 4px;
+    margin-left: 6px;
   }
   .empty svg {
     color: var(--line);
     margin-bottom: 8px;
+  }
+  /* En un panel estrecho las acciones pasan a su propia línea, encima del asunto */
+  @container lectura (max-width: 700px) {
+    .rhead {
+      flex-direction: column-reverse;
+      gap: 8px;
+      padding: 10px 18px 2px 20px;
+    }
+    .rtools {
+      margin-left: -7px;
+    }
+    .rbody {
+      padding-left: 20px;
+      padding-right: 18px;
+    }
   }
 </style>

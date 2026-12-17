@@ -38,7 +38,8 @@ export type Thread = {
   attachmentCount: number;
   participants: Address[];
 };
-export type Attachment = { filename: string | null; contentType: string; size: number; inline: boolean };
+/** `index` identifica la parte dentro del mensaje; `openable`, si se puede abrir con el programa del sistema. */
+export type Attachment = { index: number; filename: string | null; contentType: string; size: number; inline: boolean; openable: boolean };
 export type Message = {
   id: number;
   folderId: number;
@@ -96,6 +97,11 @@ export interface Backend {
   removeAccount(accountId: string): Promise<void>;
   /** Rechaza con un texto en español si no se envió nada. Si resuelve con `warning`, el mensaje sí salió. */
   sendMessage(draft: Draft): Promise<SendResult>;
+  /** Contenido de un adjunto. La primera vez se pide al servidor. */
+  attachmentData(messageId: number, index: number): Promise<ArrayBuffer>;
+  /** Guarda el adjunto en Descargas y devuelve el nombre que le ha puesto. */
+  saveAttachment(messageId: number, index: number): Promise<string>;
+  openAttachment(messageId: number, index: number): Promise<void>;
   onSynced(handler: (e: SyncedEvent) => void): Promise<() => void>;
   onSyncStatus(handler: (s: SyncStatus) => void): Promise<() => void>;
 }
@@ -122,6 +128,9 @@ async function tauriBackend(): Promise<Backend> {
     addGmailAccount: () => invoke<Account>('add_gmail_account'),
     removeAccount: (accountId) => invoke<void>('remove_account', { accountId }),
     sendMessage: (draft) => invoke<SendResult>('send_message', { draft }),
+    attachmentData: (messageId, index) => invoke<ArrayBuffer>('attachment_data', { messageId, index }),
+    saveAttachment: (messageId, index) => invoke<string>('save_attachment', { messageId, index }),
+    openAttachment: (messageId, index) => invoke<void>('open_attachment', { messageId, index }),
     onSynced: (handler) => listen<SyncedEvent>('cuelebre://synced', (e) => handler(e.payload)),
     onSyncStatus: (handler) => listen<SyncStatus>('cuelebre://sync-status', (e) => handler(e.payload)),
   };

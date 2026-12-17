@@ -12,14 +12,14 @@ use tauri::State;
 use crate::AppState;
 use crate::sync::SyncStatus;
 
-type CommandResult<T> = Result<T, String>;
+pub type CommandResult<T> = Result<T, String>;
 
-fn text(error: impl std::fmt::Display) -> String {
+pub fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
 /// Ejecuta algo con la conexión de la interfaz.
-fn with_store<T>(
+pub fn with_store<T>(
     state: &State<'_, AppState>,
     run: impl FnOnce(&mut Store) -> Result<T, cuelebre_core::StoreError>,
 ) -> CommandResult<T> {
@@ -69,10 +69,14 @@ pub struct ThreadView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentView {
+    /// Posición de la parte dentro del mensaje, para pedir su contenido.
+    index: u32,
     filename: Option<String>,
     content_type: String,
     size: u64,
     inline: bool,
+    /// Verdadero si se puede abrir con el programa del sistema.
+    openable: bool,
 }
 
 #[derive(Serialize)]
@@ -157,6 +161,8 @@ fn message_view(detail: MessageDetail) -> MessageView {
             .attachments
             .into_iter()
             .map(|attachment| AttachmentView {
+                index: attachment.part_index,
+                openable: crate::attachments::is_openable(attachment.filename.as_deref()),
                 filename: attachment.filename,
                 content_type: attachment.content_type,
                 size: attachment.size,
@@ -370,13 +376,18 @@ pub async fn add_gmail_account(
 /// Quita una cuenta de este equipo: su correo guardado y sus credenciales.
 /// No borra nada en el servidor.
 #[tauri::command(async)]
-pub fn remove_account(state: State<'_, AppState>, account_id: String) -> CommandResult<()> {
+pub fn remove_account(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+) -> CommandResult<()> {
     use cuelebre_sync::account::SecretStore;
     cuelebre_sync::account::Keychain
         .delete(&account_id)
         .map_err(text)?;
     with_store(&state, |store| store.delete_account(&account_id))?;
     state.status.forget(&account_id);
+    crate::attachments::forget_account(&app, &account_id);
     Ok(())
 }
 
@@ -432,13 +443,37 @@ fn looks_like_email(text: &str) -> bool {
     }
 }
 
+/// Ajustes y credenciales al día para conectar con los servidores de una cuenta.
+pub async fn connection(
+    state: &State<'_, AppState>,
+    account_id: &str,
+) -> CommandResult<(
+    cuelebre_sync::account::AccountSettings,
+    cuelebre_sync::imap::Auth,
+)> {
+    use cuelebre_sync::account::{AccountSettings, Keychain, credentials};
+    let account =
+        with_store(state, |store| store.account(account_id))?.ok_or("la cuenta ya no existe")?;
+    let settings = AccountSettings::from_json(&account.settings).map_err(text)?;
+    let client = crate::sync::google_client();
+    let auth = credentials(
+        &account.id,
+        &account.email,
+        &settings,
+        &Keychain,
+        client.as_ref(),
+    )
+    .await
+    .map_err(text)?;
+    Ok((settings, auth))
+}
+
 /// Envía un mensaje y guarda su copia en «Enviados».
 ///
 /// Si el envío falla no se ha enviado nada y se devuelve el motivo. Si el
 /// envío sale pero la copia no se puede guardar, se avisa sin dar error.
 #[tauri::command]
 pub async fn send_message(state: State<'_, AppState>, draft: Draft) -> CommandResult<SendReport> {
-    use cuelebre_sync::account::{AccountSettings, Keychain, credentials};
     use cuelebre_sync::imap::ImapSession;
     use cuelebre_sync::smtp::{OutgoingMessage, send};
 
@@ -474,17 +509,7 @@ pub async fn send_message(state: State<'_, AppState>, draft: Draft) -> CommandRe
     // Una respuesta solo puede referirse a un mensaje de la misma cuenta.
     let reply = reply.filter(|context| context.account_id == account.id);
 
-    let settings = AccountSettings::from_json(&account.settings).map_err(text)?;
-    let client = crate::sync::google_client();
-    let auth = credentials(
-        &account.id,
-        &account.email,
-        &settings,
-        &Keychain,
-        client.as_ref(),
-    )
-    .await
-    .map_err(text)?;
+    let (settings, auth) = connection(&state, &account.id).await?;
 
     let message = OutgoingMessage {
         from: Some(Address {

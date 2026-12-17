@@ -238,7 +238,7 @@ function build(): Stored[] {
       const uid = (uids.get(c.folder) ?? 0) + 1;
       uids.set(c.folder, uid);
       const mine = m.f === 'ana' || m.f === 'anaE';
-      const attachments: Attachment[] = (m.att ?? []).map(([filename, contentType, size]) => ({ filename, contentType, size, inline: false }));
+      const attachments: Attachment[] = (m.att ?? []).map(([filename, contentType, size], i) => ({ index: i + 1, filename, contentType, size, inline: false, openable: !/\.(zip|html?)$/i.test(filename) }));
       const text = m.text ?? null;
       out.push({
         id: ++id,
@@ -265,6 +265,45 @@ function build(): Stored[] {
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const wait = (ms = 70) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** PDF mínimo de dos páginas. Sin tabla de referencias: los lectores la reconstruyen. */
+function samplePdf(name: string): ArrayBuffer {
+  const page = (n: number) => `BT /F1 26 Tf 60 760 Td (${name.replace(/[()\\]/g, '')}) Tj 0 -40 Td /F1 14 Tf (Pagina ${n} de 2) Tj ET 0.75 g ${Array.from({ length: 14 }, (_, i) => `60 ${660 - i * 26} ${i % 5 === 4 ? 260 : 470} 8 re f`).join(' ')}`;
+  const stream = (s: string) => `<< /Length ${s.length} >> stream\n${s}\nendstream`;
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    ...[5, 6].map((c) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${c} 0 R /Resources << /Font << /F1 7 0 R >> >> >>`),
+    stream(page(1)),
+    stream(page(2)),
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  const text = `%PDF-1.4\n${objs.map((o, i) => `${i + 1} 0 obj\n${o}\nendobj\n`).join('')}trailer << /Root 1 0 R /Size 8 >>\n%%EOF`;
+  return new TextEncoder().encode(text).buffer as ArrayBuffer;
+}
+
+async function samplePhoto(n: number): Promise<ArrayBuffer> {
+  const c = document.createElement('canvas');
+  c.width = 1200;
+  c.height = 800;
+  const g = c.getContext('2d');
+  if (!g) return new ArrayBuffer(0);
+  const sky = g.createLinearGradient(0, 0, 0, 800);
+  sky.addColorStop(0, `hsl(${190 + n * 25} 55% 62%)`);
+  sky.addColorStop(1, '#f3ead8');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, 1200, 800);
+  for (let layer = 0; layer < 3; layer++) {
+    g.fillStyle = `hsl(${130 + n * 12} 22% ${48 - layer * 12}%)`;
+    g.beginPath();
+    g.moveTo(0, 800);
+    for (let x = 0; x <= 1200; x += 20) g.lineTo(x, 430 + layer * 110 + Math.sin(x / (170 - layer * 30) + n * 2 + layer) * 70);
+    g.lineTo(1200, 800);
+    g.fill();
+  }
+  const blob = await new Promise<Blob | null>((done) => c.toBlob(done, 'image/jpeg', 0.8));
+  return blob ? blob.arrayBuffer() : new ArrayBuffer(0);
+}
 
 export function mockBackend(): Backend {
   const params = new URLSearchParams(location.search);
@@ -421,6 +460,20 @@ export function mockBackend(): Backend {
     async removeAccount(accountId) {
       await wait(60);
       accounts = accounts.filter((a) => a.id !== accountId);
+    },
+    async attachmentData(messageId, index) {
+      await wait(500);
+      if (params.has('adjuntofalla')) throw 'el mensaje ya no está en el servidor';
+      const a = msgs.find((m) => m.id === messageId)?.attachments.find((x) => x.index === index);
+      if (!a) throw 'el mensaje no tiene ese adjunto';
+      return a.contentType === PDF ? samplePdf(a.filename ?? '') : samplePhoto(index);
+    },
+    async saveAttachment(messageId, index) {
+      await wait(200);
+      return msgs.find((m) => m.id === messageId)?.attachments.find((x) => x.index === index)?.filename ?? 'adjunto';
+    },
+    async openAttachment() {
+      await wait(100);
     },
     async sendMessage(draft) {
       await wait(900);

@@ -3,6 +3,8 @@
 :root {
   /* Tipografía: solo fuentes del sistema, sin red */
   --ui: Seravek, 'Segoe UI Variable Text', 'Segoe UI', Ubuntu, Cantarell, 'Noto Sans', system-ui, sans-serif;
+  /* Asunto del correo abierto: la misma familia que la interfaz */
+  --subject: var(--ui);
   --serif: Optima, Candara, 'URW Classico', 'Noto Sans Display', 'Segoe UI', sans-serif;
 
   /* Radios */

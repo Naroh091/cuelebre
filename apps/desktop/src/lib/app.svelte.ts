@@ -2,7 +2,7 @@
 // La interfaz no guarda datos por su cuenta: pinta lo que devuelve el núcleo, aplica cada acción al momento
 // (optimista) y recarga cuando llega el aviso de sincronización.
 import { SvelteSet } from 'svelte/reactivity';
-import { api, errorText, type Account, type Address, type Backend, type Draft, type SendResult, type Folder, type FolderRole, type Message, type SyncStatus, type Thread } from './api';
+import { api, errorText, type Account, type Address, type Attachment, type Backend, type Draft, type SendResult, type Folder, type FolderRole, type Message, type SyncStatus, type Thread } from './api';
 import { folderName, sortFolders } from './format';
 
 export const PAGE = 50;
@@ -49,6 +49,8 @@ class AppState {
   addError = $state<string | null>(null);
   /** Cuenta recién añadida cuya primera sincronización se está explicando. */
   introId = $state<string | null>(null);
+  /** Adjuntos en la vista rápida y cuál se está mirando. */
+  quick = $state<{ message: Message; files: Attachment[]; at: number } | null>(null);
 
   #api!: Backend;
   #sources: Source[] = [];
@@ -220,6 +222,7 @@ class AppState {
 
   go(view: View): Promise<void> {
     this.view = view;
+    this.quick = null;
     this.openKey = this.cursorKey = null;
     this.messages = [];
     this.messagesError = null;
@@ -341,6 +344,7 @@ class AppState {
     const key = threadKey(t);
     this.cursorKey = key;
     if (this.openKey === key) return;
+    this.quick = null;
     this.openKey = key;
     this.messages = [];
     this.expanded.clear();
@@ -348,6 +352,7 @@ class AppState {
   }
 
   closeThread() {
+    this.quick = null;
     this.openKey = null;
     this.messages = [];
   }
@@ -500,6 +505,30 @@ class AppState {
   /** Envía un mensaje. Si rechaza, no se envió nada y quien llama conserva el texto. */
   send(draft: Draft): Promise<SendResult> {
     return this.#api.sendMessage(draft);
+  }
+
+  // ---------- Adjuntos ----------
+
+  attachmentData(messageId: number, index: number): Promise<ArrayBuffer> {
+    return this.#api.attachmentData(messageId, index);
+  }
+
+  async saveAttachments(messageId: number, files: Attachment[]) {
+    try {
+      const names: string[] = [];
+      for (const f of files) names.push(await this.#api.saveAttachment(messageId, f.index));
+      this.say(names.length === 1 ? `«${names[0]}» guardado en Descargas.` : `${names.length} adjuntos guardados en Descargas.`);
+    } catch (e) {
+      this.say(`No se ha podido guardar: ${errorText(e)}`, true);
+    }
+  }
+
+  async openAttachment(messageId: number, f: Attachment) {
+    try {
+      await this.#api.openAttachment(messageId, f.index);
+    } catch (e) {
+      this.say(`No se ha podido abrir: ${errorText(e)}`, true);
+    }
   }
 
   // ---------- Avisos ----------

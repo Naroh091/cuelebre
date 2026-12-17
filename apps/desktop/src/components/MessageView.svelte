@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Un mensaje del hilo: cabecera que pliega y despliega, destinatarios, adjuntos (solo listados) y cuerpo.
+  // Un mensaje del hilo: cabecera que pliega y despliega, destinatarios, adjuntos y cuerpo.
   import { app } from '../lib/app.svelte';
   import { compose, type ComposeMode } from '../lib/compose.svelte';
   import type { Address, Message } from '../lib/api';
-  import { addrName, fileExt, fileSize, fullTime, initials, msgTime, shortName } from '../lib/format';
+  import { accountColor, addrName, fullTime, initials, msgTime, shortName } from '../lib/format';
+  import Attachments from './Attachments.svelte';
   import Icon from './Icon.svelte';
   import MessageBody from './MessageBody.svelte';
 
@@ -13,6 +14,10 @@
   const from = $derived(m.from[0]);
   const fromName = $derived(from ? (app.isSelf(from) ? 'Tú' : addrName(from)) : 'Remitente desconocido');
   const short = (list: Address[]) => list.map((a) => (app.isSelf(a) ? 'ti' : shortName(a))).join(', ');
+  const mailbox = $derived(app.openThread ? app.account(app.openThread.accountId) : null);
+  // «ti» va primero, seguido del buzón en el que ha entrado el mensaje, para que no se corte si hay poco sitio.
+  const toMe = $derived(m.to.some((a) => app.isSelf(a)));
+  const others = $derived(short(m.to.filter((a) => !app.isSelf(a))));
   const files = $derived(m.attachments.filter((a) => !a.inline));
 
   function respond(mode: Exclude<ComposeMode, 'new'>) {
@@ -28,12 +33,12 @@
 
 <section class="msg" class:open aria-label={`Mensaje de ${fromName}, ${msgTime(m.date)}`}>
   <button class="mh" onclick={toggle} aria-expanded={open}>
-    <span class="av" aria-hidden="true">{initials(from)}</span>
+    <span class="av" class:lg={open} aria-hidden="true">{initials(from)}</span>
     <span class="mm">
       <span class="who">{fromName}</span>
       {#if open}
-        {#if from && !app.isSelf(from)}<span class="mail">&lt;{from.email}&gt;</span>{/if}
-        <span class="to">Para {short(m.to) || 'destinatarios ocultos'}{#if m.cc.length}, con copia a {short(m.cc)}{/if}</span>
+        {#if from && !app.isSelf(from)}<span class="mail">{from.email}</span>{/if}
+        <span class="to">Para {#if toMe}ti{#if mailbox}&nbsp;<span class="box">(buzón {#if app.accounts.length > 1}<i class="acc-dot" style:--dot={accountColor(app.accountIndex(mailbox.id))}></i>{' '}{/if}{mailbox.email})</span>{/if}{#if others}, {others}{/if}{:else}{others || 'destinatarios ocultos'}{/if}{#if m.cc.length}, con copia a {short(m.cc)}{/if}</span>
       {:else}
         <span class="to">{m.snippet}</span>
       {/if}
@@ -43,16 +48,7 @@
   </button>
   {#if open}
     <div class="mb">
-      {#if files.length}
-        <ul class="atts" aria-label="Adjuntos">
-          {#each files as a, i (i)}
-            <li class="att" title="Los adjuntos aún no se pueden abrir desde Cuelebre">
-              <span class="ext">{fileExt(a.filename, a.contentType)}</span>
-              <span class="an">{a.filename ?? 'Adjunto sin nombre'}<small>{fileSize(a.size)}</small></span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
+      {#if files.length}<Attachments message={m} {files} />{/if}
       <MessageBody message={m} />
       <div class="acts" role="group" aria-label={`Responder al mensaje de ${fromName}`}>
         <button onclick={() => respond('reply')}><Icon name="reply" size={14} /> Responder</button>
@@ -101,6 +97,23 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .msg.open .mh {
+    gap: 14px;
+    padding: 12px 4px;
+  }
+  .msg.open .who {
+    font-size: 15px;
+  }
+  .msg.open .mail,
+  .msg.open .to {
+    font-size: 13px;
+  }
+  .msg.open time {
+    font-size: 13px;
+  }
+  .box .acc-dot {
+    vertical-align: 0;
+  }
   .msg.open .to {
     grid-column: 1 / -1;
   }
@@ -117,31 +130,7 @@
     flex: none;
   }
   .mb {
-    padding: 2px 4px 16px 46px;
-  }
-  .atts {
-    list-style: none;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 4px 0 10px;
-  }
-  .att {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: var(--r2);
-    background: var(--bg1);
-    font-size: 12.5px;
-  }
-  .ext {
-    font: 700 10.500px var(--ui);
-    padding: 3px 5px;
-    border-radius: 4px;
-    background: var(--bg3);
-    color: var(--ink2);
+    padding: 4px 4px 18px;
   }
   .acts {
     display: flex;
@@ -159,10 +148,6 @@
   .acts button:hover {
     background: var(--bg1);
     color: var(--acc-text);
-  }
-  .an small {
-    display: block;
-    color: var(--mut);
   }
   :global(:root[data-density='compacta']) .mh {
     padding: 6px 4px;

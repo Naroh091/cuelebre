@@ -437,6 +437,23 @@ impl ImapSession {
         ))
     }
 
+    /// Descarga un mensaje entero sin marcarlo como leído, o `None` si ya no
+    /// está en la carpeta.
+    pub async fn fetch_raw(&mut self, folder: &str, uid: u32) -> Result<Option<Vec<u8>>> {
+        self.session.examine(folder).await?;
+        let mut stream = self
+            .session
+            .uid_fetch(uid.to_string(), "(UID BODY.PEEK[])")
+            .await?;
+        let mut raw = None;
+        while let Some(fetch) = stream.try_next().await? {
+            if fetch.uid == Some(uid) {
+                raw = fetch.body().map(<[u8]>::to_vec);
+            }
+        }
+        Ok(raw)
+    }
+
     /// Guarda un mensaje completo en una carpeta, por ejemplo la copia de un
     /// envío en «Enviados». `seen` lo deja marcado como leído.
     pub async fn append(&mut self, folder: &str, raw: &[u8], seen: bool) -> Result<()> {

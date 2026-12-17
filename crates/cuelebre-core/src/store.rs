@@ -237,6 +237,8 @@ pub struct MessageSummary {
 /// Un adjunto tal como se guarda: solo sus datos, no su contenido.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredAttachment {
+    /// Posición de la parte dentro del mensaje, para pedir su contenido.
+    pub part_index: u32,
     pub filename: Option<String>,
     pub content_type: String,
     pub size: u64,
@@ -254,6 +256,16 @@ pub struct MessageDetail {
     pub attachments: Vec<StoredAttachment>,
     pub text: Option<String>,
     pub html: Option<String>,
+}
+
+/// Dónde está un mensaje en el servidor y qué adjuntos trae.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageSource {
+    pub account_id: String,
+    pub folder_path: String,
+    pub uid: u32,
+    pub stable_id: String,
+    pub attachments: Vec<StoredAttachment>,
 }
 
 /// Lo que hace falta de un mensaje para responderlo dentro de su hilo.
@@ -1051,20 +1063,7 @@ impl Store {
                 [summary.id],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )?;
-            let mut statement = self.conn.prepare(
-                "SELECT filename, content_type, size, inline FROM attachment
-                 WHERE message_pk = ?1 ORDER BY part_index",
-            )?;
-            let attachments = statement
-                .query_map([summary.id], |row| {
-                    Ok(StoredAttachment {
-                        filename: row.get(0)?,
-                        content_type: row.get(1)?,
-                        size: row.get::<_, i64>(2)? as u64,
-                        inline: row.get(3)?,
-                    })
-                })?
-                .collect::<rusqlite::Result<_>>()?;
+            let attachments = self.attachments(summary.id)?;
             let (text, html) = self.body(summary.id)?.unwrap_or_default();
             details.push(MessageDetail {
                 to: serde_json::from_str(&to_json).unwrap_or_default(),
@@ -1077,6 +1076,51 @@ impl Store {
             });
         }
         Ok(details)
+    }
+
+    fn attachments(&self, message_pk: i64) -> Result<Vec<StoredAttachment>> {
+        let mut statement = self.conn.prepare(
+            "SELECT part_index, filename, content_type, size, inline FROM attachment
+             WHERE message_pk = ?1 ORDER BY part_index",
+        )?;
+        let attachments = statement
+            .query_map([message_pk], |row| {
+                Ok(StoredAttachment {
+                    part_index: row.get(0)?,
+                    filename: row.get(1)?,
+                    content_type: row.get(2)?,
+                    size: row.get::<_, i64>(3)? as u64,
+                    inline: row.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(attachments)
+    }
+
+    /// Dónde pedir un mensaje al servidor, o `None` si ya no existe aquí.
+    pub fn message_source(&self, message_pk: i64) -> Result<Option<MessageSource>> {
+        let found = self
+            .conn
+            .query_row(
+                "SELECT m.account_id, f.path, m.uid, m.stable_id
+                 FROM message m JOIN folder f ON f.id = m.folder_id WHERE m.id = ?1",
+                [message_pk],
+                |row| {
+                    Ok(MessageSource {
+                        account_id: row.get(0)?,
+                        folder_path: row.get(1)?,
+                        uid: row.get(2)?,
+                        stable_id: row.get(3)?,
+                        attachments: Vec::new(),
+                    })
+                },
+            )
+            .optional()?;
+        let Some(mut source) = found else {
+            return Ok(None);
+        };
+        source.attachments = self.attachments(message_pk)?;
+        Ok(Some(source))
     }
 
     /// Datos para responder a un mensaje, o `None` si ya no existe.
@@ -1482,6 +1526,24 @@ mod tests {
             )
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn message_source_says_where_to_fetch_and_what_it_carries() {
+        let (mut store, inbox) = store_with_inbox();
+        let parsed = fixture("03-adjunto.eml");
+        let id = store
+            .upsert_message(ACCOUNT, inbox, &remote(9), &parsed, true)
+            .unwrap();
+        let source = store.message_source(id).unwrap().unwrap();
+        assert_eq!(source.account_id, ACCOUNT);
+        assert_eq!((source.folder_path.as_str(), source.uid), ("INBOX", 9));
+        assert_eq!(source.stable_id, parsed.stable_id);
+        let found: Vec<u32> = source.attachments.iter().map(|a| a.part_index).collect();
+        let expected: Vec<u32> = parsed.attachments.iter().map(|a| a.part_index).collect();
+        assert!(!found.is_empty());
+        assert_eq!(found, expected);
+        assert_eq!(store.message_source(id + 1).unwrap(), None);
     }
 
     #[test]

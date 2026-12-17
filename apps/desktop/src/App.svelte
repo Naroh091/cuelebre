@@ -76,7 +76,7 @@
       app.paletteOpen = !app.paletteOpen;
       return;
     }
-    if (app.paletteOpen || ui.confirm || app.introId || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (app.paletteOpen || ui.confirm || app.introId || app.quick || e.metaKey || e.ctrlKey || e.altKey) return;
     const el = e.target as HTMLElement;
     if (el.closest('input, textarea, select, [contenteditable], [role="menu"]')) return;
 

@@ -6,6 +6,7 @@
 //! es el único que abre la base de datos, mantiene las cuentas sincronizadas y
 //! atiende a la interfaz.
 
+mod attachments;
 mod commands;
 mod sync;
 
@@ -22,6 +23,8 @@ pub struct AppState {
     store: Mutex<Store>,
     status: sync::StatusBoard,
     db_path: PathBuf,
+    /// Turno para descargar adjuntos.
+    downloads: tokio::sync::Mutex<()>,
 }
 
 /// Dónde está la base de datos: `CUELEBRE_DB` si se indica, o la carpeta de
@@ -91,7 +94,9 @@ pub fn run() {
                 store: Mutex::new(store),
                 status,
                 db_path: path,
+                downloads: tokio::sync::Mutex::new(()),
             });
+            attachments::prune(app.handle());
             open_main_window(app)?;
             Ok(())
         })
@@ -110,6 +115,9 @@ pub fn run() {
             commands::remove_account,
             commands::report_ui_error,
             commands::send_message,
+            attachments::attachment_data,
+            attachments::save_attachment,
+            attachments::open_attachment,
         ])
         .run(tauri::generate_context!())
         .expect("no se pudo iniciar Cuelebre");

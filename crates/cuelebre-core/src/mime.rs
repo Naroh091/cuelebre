@@ -185,9 +185,42 @@ pub fn parse(account_id: &str, raw: &[u8]) -> Option<ParsedMessage> {
     Some(parsed)
 }
 
+/// Contenido ya descodificado de cada adjunto de un mensaje, con la posición
+/// que figura en [`AttachmentInfo::part_index`].
+pub fn attachment_contents(raw: &[u8]) -> Vec<(u32, Vec<u8>)> {
+    MessageParser::default()
+        .parse(raw)
+        .map(|message| {
+            message
+                .attachments()
+                .map(|part| (part.id(), part.decoded().into_owned()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attachment_contents_match_their_description() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../dev/mail/fixtures/03-adjunto.eml");
+        let raw = std::fs::read(path).unwrap();
+        let described: Vec<_> = parse("cuenta", &raw)
+            .unwrap()
+            .attachments
+            .into_iter()
+            .map(|a| (a.part_index, a.size))
+            .collect();
+        let contents: Vec<_> = attachment_contents(&raw)
+            .into_iter()
+            .map(|(index, data)| (index, data.len() as u64))
+            .collect();
+        assert!(!contents.is_empty());
+        assert_eq!(contents, described);
+    }
 
     fn fixture(name: &str) -> ParsedMessage {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
