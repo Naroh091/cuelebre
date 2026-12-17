@@ -14,3 +14,7 @@ dist/
 .claude/settings.local.json
 /apps/desktop/node_modules
 /apps/desktop/dist
+
+# Credenciales de Google Cloud
+client_secret*.json
+*.googleusercontent.com*
