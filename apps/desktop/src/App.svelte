@@ -51,6 +51,14 @@
     };
   });
 
+  // Lo pedido desde fuera (un enlace de correo, un aviso) espera a que haya cuentas cargadas.
+  $effect(() => {
+    if (app.ready && app.accounts.length) void compose.attend();
+  });
+  $effect(() => {
+    if (app.ready) app.showUnread(app.inboxUnread);
+  });
+
   function setWidth(px: number) {
     listWidth = Math.round(Math.min(LW_MAX, Math.max(LW_MIN, px)));
     try {

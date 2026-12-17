@@ -12,7 +12,7 @@ pub mod task;
 
 pub use draft::{Draft, DraftAttachment, DraftContent, DraftMode, NewAttachment, RemoteDraft};
 pub use model::{Address, FolderRole, MessageFlags};
-pub use store::{Account, Store, StoreError};
+pub use store::{Account, Arrival, Store, StoreError};
 pub use task::{Mark, Task, TaskKind, TaskState};
 
 /// Versión del núcleo.

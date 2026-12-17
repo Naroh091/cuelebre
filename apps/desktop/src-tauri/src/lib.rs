@@ -11,14 +11,17 @@ mod commands;
 mod drafts;
 #[cfg(target_os = "macos")]
 mod menu;
+mod notify;
 mod outbox;
 mod sync;
+mod system;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use cuelebre_core::Store;
-use tauri::Manager;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_deep_link::DeepLinkExt;
 
 /// Estado compartido por las órdenes de la interfaz.
 pub struct AppState {
@@ -27,6 +30,8 @@ pub struct AppState {
     store: Mutex<Store>,
     status: sync::StatusBoard,
     outbox: outbox::Outbox,
+    /// Lo que se ha pedido desde fuera de la ventana y aún no se ha atendido.
+    requests: Mutex<Vec<system::Request>>,
     db_path: PathBuf,
     /// Turno para descargar adjuntos.
     downloads: tokio::sync::Mutex<()>,
@@ -55,17 +60,18 @@ fn is_app_url(url: &tauri::Url) -> bool {
     }
 }
 
-/// Abre en el navegador del sistema un enlace pulsado en un correo. Solo se
-/// aceptan enlaces web y de correo: nada de ficheros ni de otros programas.
-fn open_external(url: &tauri::Url) {
-    if matches!(url.scheme(), "http" | "https" | "mailto") {
+/// Atiende un enlace pulsado en un correo: los de correo abren el redactor y
+/// los web, el navegador. Nada de ficheros ni de otros programas.
+fn open_external(app: &AppHandle, url: &tauri::Url) {
+    if !system::open_mailto(app, url) && matches!(url.scheme(), "http" | "https") {
         cuelebre_sync::account::open_in_browser(url.as_str());
     }
 }
 
 /// Crea la ventana principal. La ventana nunca sale de la aplicación: lo que
 /// apunte fuera se abre en el navegador del sistema.
-fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
+fn open_main_window(app: &tauri::App, visible: bool) -> tauri::Result<()> {
+    let (for_window, for_links) = (app.handle().clone(), app.handle().clone());
     let window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
         .title("Cuelebre")
         .inner_size(1440.0, 900.0)
@@ -73,15 +79,16 @@ fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
         // Los ficheros que se sueltan los recibe la interfaz, con su contenido:
         // así nunca maneja rutas del disco.
         .disable_drag_drop_handler()
-        .on_new_window(|url, _features| {
-            open_external(&url);
+        .visible(visible)
+        .on_new_window(move |url, _features| {
+            open_external(&for_window, &url);
             tauri::webview::NewWindowResponse::Deny
         })
-        .on_navigation(|url| {
+        .on_navigation(move |url| {
             if is_app_url(url) {
                 return true;
             }
-            open_external(url);
+            open_external(&for_links, url);
             false
         });
     // En macOS no hay barra de título: los tres botones flotan sobre la
@@ -101,7 +108,35 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu::build).on_menu_event(menu::on_event);
+    // Con otra base de datos (pruebas) puede haber varias copias abiertas.
+    let builder = if std::env::var_os("CUELEBRE_DB").is_none() {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, _dir| {
+            let mut asked = false;
+            for url in args.iter().filter_map(|arg| arg.parse().ok()) {
+                asked |= system::open_mailto(app, &url);
+            }
+            if !asked {
+                system::show_window(app);
+            }
+        }))
+    } else {
+        builder
+    };
     builder
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![system::HIDDEN]),
+        ))
+        .on_window_event(|window, event| {
+            // Cerrar la ventana no es salir: se sigue recibiendo correo.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && system::stays_open(window.app_handle())
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
         .setup(|app| {
             let path = database_path(app)?;
             let store = Store::open(&path)?;
@@ -116,11 +151,25 @@ pub fn run() {
                 store: Mutex::new(store),
                 status,
                 outbox: outbox::Outbox::default(),
+                requests: Mutex::default(),
                 db_path: path,
                 downloads: tokio::sync::Mutex::new(()),
             });
             attachments::prune(app.handle());
-            open_main_window(app)?;
+            let hidden = std::env::args().any(|argument| argument == system::HIDDEN);
+            open_main_window(app, !hidden)?;
+            system::build_tray(app.handle())?;
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    system::open_mailto(&handle, &url);
+                }
+            });
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                for url in urls {
+                    system::open_mailto(app.handle(), &url);
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -152,6 +201,10 @@ pub fn run() {
             drafts::attach_from_message,
             drafts::detach_file,
             drafts::draft_file_data,
+            system::take_requests,
+            system::set_unread,
+            system::system_state,
+            system::change_system,
             outbox::send_draft,
             outbox::cancel_send,
             drafts::suggest_addresses,
@@ -161,15 +214,17 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar Cuelebre")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // Al cerrar la última ventana se espera al correo que falte por salir.
-            if let tauri::RunEvent::ExitRequested {
+            tauri::RunEvent::ExitRequested {
                 code: None, api, ..
-            } = event
-            {
+            } => {
                 api.prevent_exit();
                 outbox::quit(app);
             }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => system::show_window(app),
+            _ => {}
         });
 }
 

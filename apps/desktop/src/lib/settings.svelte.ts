@@ -8,9 +8,18 @@ export type Settings = {
   signReplies: boolean;
   /** Cargar siempre las imágenes de la red que traen los mensajes. */
   remoteImages: boolean;
+  /** Avisar del correo nuevo, con sonido y enseñando de quién es y qué dice. */
+  notifications: boolean;
+  notificationSound: boolean;
+  notificationContent: boolean;
+  /** Seguir recibiendo correo al cerrar la ventana. */
+  background: boolean;
 };
 
-const DEFAULTS: Settings = { undoSend: 10, signReplies: true, remoteImages: false };
+// Los de serie que lee el núcleo están también en src-tauri (notify.rs y system.rs).
+const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+const DEFAULTS: Settings = { undoSend: 10, signReplies: true, remoteImages: false, notifications: true, notificationSound: true, notificationContent: true, background: mac };
 export const UNDO_SEND = [0, 5, 10, 20, 30];
 
 class SettingsState {

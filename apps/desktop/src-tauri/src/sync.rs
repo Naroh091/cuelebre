@@ -169,11 +169,54 @@ fn now() -> i64 {
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
-/// Datos de la aplicación OAuth de Google, de momento por variables de entorno.
+/// Avisa de los mensajes que han llegado desde la última vez. Tras la primera
+/// descarga de una cuenta solo apunta por dónde va.
+fn tell_arrivals(app: &AppHandle, db_path: &PathBuf, account_id: &str, last: &mut Option<i64>) {
+    let found = Store::open(db_path).and_then(|store| {
+        let arrivals = match *last {
+            Some(after) => store.arrivals(account_id, after)?,
+            None => Vec::new(),
+        };
+        Ok((arrivals, store.last_message(account_id)?))
+    });
+    if let Ok((arrivals, now)) = found {
+        *last = now;
+        crate::notify::arrived(app, account_id, arrivals);
+    }
+}
+
+/// Dice a la interfaz que ha cambiado algo de una cuenta sin que ella lo pidiera.
+pub fn announce(app: &AppHandle, account_id: &str) {
+    let _ = app.emit(
+        EVENT_SYNCED,
+        Synced {
+            account_id: account_id.to_owned(),
+            added: 0,
+            removed: 0,
+            flags_updated: 1,
+        },
+    );
+}
+
+/// Datos de la aplicación OAuth de Google: los de las variables de entorno al
+/// ejecutar o, si no, los que hubiera al compilar. Así una copia instalada
+/// puede iniciar sesión y en el repositorio no hay nada.
 pub fn google_client() -> Option<OAuthClient> {
+    let pick = |name: &str, built_in: Option<&str>| {
+        std::env::var(name)
+            .ok()
+            .or_else(|| built_in.map(str::to_owned))
+            .filter(|value| !value.is_empty())
+    };
     Some(OAuthClient {
-        client_id: std::env::var("CUELEBRE_GOOGLE_CLIENT_ID").ok()?,
-        client_secret: std::env::var("CUELEBRE_GOOGLE_CLIENT_SECRET").ok(),
+        client_id: pick(
+            "CUELEBRE_GOOGLE_CLIENT_ID",
+            option_env!("CUELEBRE_GOOGLE_CLIENT_ID"),
+        )?,
+        client_secret: pick(
+            "CUELEBRE_GOOGLE_CLIENT_SECRET",
+            option_env!("CUELEBRE_GOOGLE_CLIENT_SECRET"),
+        ),
     })
 }
 
@@ -208,9 +251,14 @@ async fn keep_synced(app: &AppHandle, db_path: &PathBuf, account: &Account, boar
     if account.settings == "{}" {
         return;
     }
+    // De lo que ya estaba guardado no se avisa; de lo que llegue después, sí.
+    let mut last_known = Store::open(db_path)
+        .and_then(|store| store.last_message(&account.id))
+        .ok()
+        .flatten();
     loop {
         board.set(app, &account.id, SyncState::Syncing, None);
-        let error = match sync_once(app, db_path, account, board).await {
+        let error = match sync_once(app, db_path, account, board, &mut last_known).await {
             Ok(()) => continue,
             Err(error) => error,
         };
@@ -234,6 +282,7 @@ async fn sync_once(
     db_path: &PathBuf,
     account: &Account,
     board: &StatusBoard,
+    last_known: &mut Option<i64>,
 ) -> Result<(), String> {
     let settings = AccountSettings::from_json(&account.settings).map_err(|e| e.to_string())?;
     let uses_oauth = matches!(settings.auth, AuthMethod::OAuth { .. });
@@ -287,7 +336,11 @@ async fn sync_once(
                     flags_updated: sum(|folder| folder.flags_updated),
                 };
                 board.set(app, &account.id, SyncState::Idle, None);
+                let added = synced.added > 0;
                 let _ = app.emit(EVENT_SYNCED, synced);
+                if added {
+                    tell_arrivals(app, db_path, &account.id, last_known);
+                }
             }
             WatchEvent::Disconnected { error, .. } => {
                 board.set(app, &account.id, SyncState::Offline, Some(error));

@@ -1,11 +1,11 @@
 // Redactor: mensaje nuevo, respuesta, respuesta a todos y reenvío, con formato, imágenes y adjuntos.
 // Lo escrito se guarda solo: en este equipo al hacer una pausa y en el servidor al cerrar o tras un rato sin escribir.
 // El mensaje citado es contenido no fiable: de él se ocupa richtext.ts, que nunca lo interpreta en la interfaz.
-import { api, errorText, type Address, type DraftFile, type DraftInput, type DraftMode, type Message, type SavedDraft, type Thread } from './api';
+import { api, errorText, type Address, type AppRequest, type DraftFile, type DraftInput, type DraftMode, type Message, type SavedDraft, type Thread } from './api';
 import { app, threadKey } from './app.svelte';
 import { addrName, fullTime } from './format';
 import { RASTER, inlineImages } from './images';
-import { assemble, disassemble, normalize, quoted, signatureHtml, type Body, type ImageSource, type Original } from './richtext';
+import { assemble, disassemble, linesHtml, normalize, quoted, signatureHtml, type Body, type ImageSource, type Original } from './richtext';
 import { settings } from './settings.svelte';
 import { ui } from './ui.svelte';
 
@@ -390,6 +390,24 @@ class ComposeState {
     this.#open({ mode: 'new', accountId, to: [], cc: [], bcc: [], subject: '', ...startBody(accountId, 'new', null), files: [], replyToMessageId: null, threadKey: null, draftId: null, messageId: null, fresh: true, foreign: false, about: null });
   }
 
+  /** Mensaje nuevo con lo que traía un enlace de correo. */
+  startWith(r: Extract<AppRequest, { kind: 'compose' }>) {
+    const v = app.view;
+    const accountId = (v.kind === 'folder' && v.accountId) || app.accounts[0]?.id;
+    if (!accountId || this.sending || this.opening) return;
+    const body = normalize(`${r.text ? linesHtml(r.text) : '<p></p>'}${signatureHtml(app.account(accountId)?.signature ?? '')}`);
+    this.#open({ mode: 'new', accountId, to: r.to.map(toChip), cc: r.cc.map(toChip), bcc: r.bcc.map(toChip), subject: r.subject, ...body, files: [], replyToMessageId: null, threadKey: null, draftId: null, messageId: null, fresh: true, foreign: false, about: null });
+  }
+
+  /** Atiende lo que se haya pedido desde fuera de la ventana. */
+  async attend() {
+    if (!app.accounts.length) return;
+    for (const r of await (await api()).takeRequests().catch(() => [])) {
+      if (r.kind === 'compose') this.startWith(r);
+      else await app.reveal(r.accountId, r.folderId, r.threadId);
+    }
+  }
+
   /** Responde o reenvía un mensaje del hilo abierto. */
   respond(mode: Exclude<ComposeMode, 'new'>, t: Thread, m: Message) {
     if (this.sending || this.opening) return;
@@ -663,7 +681,11 @@ class ComposeState {
         void app.refresh(e.accountId);
       }),
     );
-    return () => void off.then((stop) => stop());
+    const offRequests = api().then((core) => core.onRequest(() => void this.attend()));
+    return () => {
+      void off.then((stop) => stop());
+      void offRequests.then((stop) => stop());
+    };
   }
 
   async #restore(d: Editing, error: string | null) {

@@ -34,7 +34,7 @@ export function runCommand(c: Command) {
   // Con un diálogo, la paleta o la vista rápida delante, no se abre nada por detrás.
   if (app.paletteOpen || ui.confirm || ui.prefs || app.introId) return;
   if (c === 'prefs') {
-    ui.prefs = 'write';
+    ui.prefs = 'general';
     return;
   }
   if (app.quick || !app.accounts.length) return;

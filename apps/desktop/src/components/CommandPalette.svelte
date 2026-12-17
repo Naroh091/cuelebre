@@ -48,7 +48,7 @@
       }
       out.push({ label: app.personOpen ? 'Ocultar la ficha de la persona' : 'Mostrar la ficha de la persona', icon: 'user', run: () => (app.personOpen = !app.personOpen) });
     }
-    out.push({ label: 'Preferencias', icon: 'sliders', key: KEYS.prefs, run: () => (ui.prefs = 'write') });
+    out.push({ label: 'Preferencias', icon: 'sliders', key: KEYS.prefs, run: () => (ui.prefs = 'general') });
     out.push({ label: 'Preferencias: firma y nombre del remitente', icon: 'sliders', run: () => (ui.prefs = 'accounts') });
     out.push({ label: 'Apariencia: abrir el panel', icon: 'brush', run: () => (look.panelOpen = true) });
     out.push({ label: 'Apariencia: modo claro', icon: 'sun', run: () => look.set('mode', 'light') });

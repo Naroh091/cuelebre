@@ -27,6 +27,23 @@ datos: una cuenta añadida con `cuelebre login` aparece en la aplicación.
 `npm run dev` a solas abre la interfaz en un navegador con datos de ejemplo,
 sin backend.
 
+## Instalar una copia
+
+Los avisos de correo nuevo, el arranque con el equipo y los enlaces `mailto:`
+dependen de que el sistema conozca la aplicación, así que en `tauri dev` no
+funcionan. Para probarlos hace falta empaquetarla:
+
+```sh
+npx tauri build
+```
+
+El resultado queda en `src-tauri/target/release/bundle`. Los datos de Google que
+haya en las variables de entorno al compilar se quedan dentro de esa copia: no
+la compartas si son los tuyos.
+
+Al cerrar la ventana en macOS, la aplicación sigue en marcha. Se sale con ⌘Q o
+desde el icono de la barra de menús.
+
 ## Comprobaciones
 
 ```sh

@@ -88,6 +88,14 @@ export type SavedDraft = Omit<DraftInput, 'replyToMessageId'> & { id: number; fi
 export type SentEvent = { draftId: number; accountId: string; error: string | null; warning: string | null };
 export type SyncedEvent = { accountId: string; added: number; removed: number; flagsUpdated: number };
 
+/** Algo pedido desde fuera de la ventana: un enlace de correo, un aviso, el icono del sistema. */
+export type AppRequest =
+  | { kind: 'compose'; to: Address[]; cc: Address[]; bcc: Address[]; subject: string; text: string }
+  | { kind: 'thread'; accountId: string; folderId: number; threadId: number };
+/** `installed`: falso si se ejecuta sin instalar, y entonces el sistema no puede arrancarlo ni darle enlaces. */
+export type SystemState = { autostart: boolean; installed: boolean };
+export type SystemChange = { autostart: boolean } | 'defaultMail';
+
 /** Lo que ofrece un backend, sea el real o el de mentira. */
 export interface Backend {
   listAccounts(): Promise<Account[]>;
@@ -148,6 +156,14 @@ export interface Backend {
   onSynced(handler: (e: SyncedEvent) => void): Promise<() => void>;
   onSyncStatus(handler: (s: SyncStatus) => void): Promise<() => void>;
   onSent(handler: (e: SentEvent) => void): Promise<() => void>;
+  /** Lo pedido desde fuera que siga sin atender. */
+  takeRequests(): Promise<AppRequest[]>;
+  /** Avisa de que hay algo que recoger con `takeRequests`. */
+  onRequest(handler: () => void): Promise<() => void>;
+  /** Cuántos mensajes sin leer enseñar en el icono de la aplicación. */
+  setUnread(count: number): Promise<void>;
+  systemState(): Promise<SystemState>;
+  changeSystem(change: SystemChange): Promise<void>;
 }
 
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -198,6 +214,11 @@ async function tauriBackend(): Promise<Backend> {
     openAttachment: (messageId, index) => invoke<void>('open_attachment', { messageId, index }),
     onSynced: (handler) => listen<SyncedEvent>('cuelebre://synced', (e) => handler(e.payload)),
     onSyncStatus: (handler) => listen<SyncStatus>('cuelebre://sync-status', (e) => handler(e.payload)),
+    takeRequests: () => invoke<AppRequest[]>('take_requests'),
+    onRequest: (handler) => listen('cuelebre://request', () => handler()),
+    setUnread: (count) => invoke<void>('set_unread', { count }),
+    systemState: () => invoke<SystemState>('system_state'),
+    changeSystem: (change) => invoke<void>('change_system', { change }),
     onSent: (handler) => listen<SentEvent>('cuelebre://sent', (e) => handler(e.payload)),
   };
 }

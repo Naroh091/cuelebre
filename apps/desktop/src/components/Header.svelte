@@ -39,7 +39,7 @@
     <button class="ib" onclick={() => look.toggleTheme()} aria-label={look.theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'} title="Cambiar entre claro y oscuro">
       <Icon name={look.theme === 'dark' ? 'sun' : 'moon'} />
     </button>
-    <button class="ib" onclick={() => (ui.prefs = 'write')} aria-label="Preferencias" title={`Preferencias (${KEYS.prefs})`} aria-haspopup="dialog"><Icon name="sliders" /></button>
+    <button class="ib" onclick={() => (ui.prefs = 'general')} aria-label="Preferencias" title={`Preferencias (${KEYS.prefs})`} aria-haspopup="dialog"><Icon name="sliders" /></button>
     {#if hasMail}
       <button class="ib" onclick={() => (app.personOpen = !app.personOpen)} aria-pressed={app.personOpen} aria-label="Mostrar u ocultar la ficha de la persona" title="Ficha de la persona">
         <Icon name="user" />

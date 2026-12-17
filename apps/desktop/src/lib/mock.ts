@@ -386,6 +386,8 @@ export function mockBackend(): Backend {
   const fileData = new Map<number, ArrayBuffer>();
   const sentHandlers = new Set<(e: SentEvent) => void>();
   const waiting = new Map<number, ReturnType<typeof setTimeout>>();
+  let requested = false;
+  let autostart = false;
   let saved: Record<string, unknown> = JSON.parse(sessionStorage.getItem('cuelebre.ajustes') ?? '{}') as Record<string, unknown>;
   const copyOf = (draftId: number) => msgs.find((m) => m.draftId === draftId);
   const notify = (accountId: string, added: number, removed: number) => syncedHandlers.forEach((h) => h({ accountId, added, removed, flagsUpdated: 0 }));
@@ -693,6 +695,23 @@ export function mockBackend(): Backend {
       await wait(20);
       saved = { ...saved, [key]: value };
       sessionStorage.setItem('cuelebre.ajustes', JSON.stringify(saved));
+    },
+    async takeRequests() {
+      const asked = new URLSearchParams(location.search).get('mailto');
+      if (!asked || requested) return [];
+      requested = true;
+      return [{ kind: 'compose', to: [{ name: null, email: asked }], cc: [], bcc: [], subject: 'Desde un enlace', text: 'Hola\n<b>no es HTML</b>' }];
+    },
+    async onRequest() {
+      return () => {};
+    },
+    async setUnread() {},
+    async systemState() {
+      return { autostart, installed: !params.has('sininstalar') };
+    },
+    async changeSystem(change) {
+      await wait(100);
+      if (typeof change === 'object') autostart = change.autostart;
     },
     async onSent(handler) {
       sentHandlers.add(handler);

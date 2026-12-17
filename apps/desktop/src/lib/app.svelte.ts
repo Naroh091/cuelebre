@@ -367,6 +367,19 @@ class AppState {
     return this.#api.searchThreads(accountId, email, 8);
   }
 
+  /** Abre una conversación desde fuera de la lista, por ejemplo al pulsar un aviso. */
+  async reveal(accountId: string, folderId: number, threadId: number) {
+    const find = () => this.threads.find((t) => t.accountId === accountId && t.id === threadId);
+    if (!find()) await this.go({ kind: 'folder', accountId, folderId });
+    const t = find();
+    if (t) await this.open(t);
+  }
+
+  /** Cuántos mensajes sin leer hay, para el icono de la aplicación. */
+  showUnread(count: number) {
+    void api().then((core) => core.setUnread(count)).catch(() => {});
+  }
+
   /** Pasa a otra conversación de la lista y la abre. */
   moveCursor(delta: number) {
     const list = this.threads;

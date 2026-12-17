@@ -329,6 +329,18 @@ pub struct StoredAttachment {
     pub inline: bool,
 }
 
+/// Un mensaje recién llegado, para avisar de él.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Arrival {
+    pub account_id: String,
+    pub folder_id: i64,
+    pub thread_id: i64,
+    pub uid: u32,
+    pub from: Vec<Address>,
+    pub subject: String,
+    pub snippet: String,
+}
+
 /// Un mensaje completo para leerlo: resumen, destinatarios, adjuntos y cuerpo.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageDetail {
@@ -788,6 +800,58 @@ impl Store {
                 &format!("SELECT {ACCOUNT_COLUMNS} FROM account WHERE id = ?1"),
                 [id],
                 account_from_row,
+            )
+            .optional()?)
+    }
+
+    /// Último mensaje guardado de una cuenta. `None` si aún no tiene ninguno.
+    pub fn last_message(&self, account_id: &str) -> Result<Option<i64>> {
+        Ok(self.conn.query_row(
+            "SELECT max(id) FROM message WHERE account_id = ?1",
+            [account_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Mensajes sin leer de la bandeja de entrada guardados después de `after`
+    /// y recibidos en las últimas 24 horas, del más antiguo al más reciente.
+    ///
+    /// El límite de tiempo evita avisar de correo viejo cuando se descarga más
+    /// historial o se vuelve a crear una carpeta.
+    pub fn arrivals(&self, account_id: &str, after: i64) -> Result<Vec<Arrival>> {
+        let mut statement = self.conn.prepare(
+            "SELECT m.folder_id, m.thread_id, m.uid, m.from_json, m.subject, m.snippet
+             FROM message m JOIN folder f ON f.id = m.folder_id
+             WHERE m.account_id = ?1 AND m.id > ?2 AND f.role = 'inbox'
+               AND m.seen = 0 AND m.draft = 0 AND m.deleted = 0
+               AND coalesce(m.internal_date, m.date) > unixepoch() - 86400
+               AND m.thread_id IS NOT NULL
+             ORDER BY m.id",
+        )?;
+        let rows = statement.query_map(params![account_id, after], |row| {
+            Ok(Arrival {
+                account_id: account_id.to_owned(),
+                folder_id: row.get(0)?,
+                thread_id: row.get(1)?,
+                uid: row.get(2)?,
+                from: serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default(),
+                subject: row.get(4)?,
+                snippet: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Carpeta a la que se archiva: la de archivo o, si no hay (Gmail), la de
+    /// todo el correo.
+    pub fn archive_folder(&self, account_id: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id FROM folder WHERE account_id = ?1 AND role IN ('archive', 'all')
+                 ORDER BY role = 'archive' DESC LIMIT 1",
+                [account_id],
+                |row| row.get(0),
             )
             .optional()?)
     }
@@ -1485,6 +1549,55 @@ mod tests {
             size: 100,
             ..RemoteState::default()
         }
+    }
+
+    #[test]
+    fn arrivals_are_recent_unread_inbox_messages() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.upsert_account("a", "a@cuelebre.test", "").unwrap();
+        let inbox = store
+            .upsert_folder("a", "INBOX", Some("/"), Some(FolderRole::Inbox), true)
+            .unwrap();
+        let archive = store
+            .upsert_folder("a", "Archivo", Some("/"), Some(FolderRole::Archive), true)
+            .unwrap();
+        assert_eq!(store.last_message("a").unwrap(), None);
+        assert_eq!(store.archive_folder("a").unwrap(), Some(archive));
+
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let mut add = |folder: i64, uid: u32, received: i64, seen: bool| {
+            let raw = format!(
+                "From: Bea <bea@cuelebre.test>\r\nMessage-ID: <m{folder}-{uid}@x>\r\n\
+                 Subject: Mensaje {uid}\r\n\r\nhola\r\n"
+            );
+            let parsed = mime::parse("a", raw.as_bytes()).unwrap();
+            let state = RemoteState {
+                uid,
+                flags: MessageFlags {
+                    seen,
+                    ..MessageFlags::default()
+                },
+                modseq: None,
+                internal_date: Some(received),
+                size: raw.len() as u64,
+            };
+            store
+                .upsert_message("a", folder, &state, &parsed, true)
+                .unwrap();
+        };
+        add(inbox, 1, now, false);
+        let first = 1;
+        add(inbox, 2, now, false);
+        add(inbox, 3, now, true);
+        add(inbox, 4, now - 3 * 86400, false);
+        add(archive, 1, now, false);
+        let found = store.arrivals("a", first).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].uid, &*found[0].subject), (2, "Mensaje 2"));
+        assert_eq!(store.last_message("a").unwrap(), Some(5));
     }
 
     #[test]

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Preferencias. Cada cambio se aplica y se guarda al momento; no hay botón de aceptar.
   import { app } from '../lib/app.svelte';
+  import { api, errorText, type SystemChange, type SystemState } from '../lib/api';
   import { accountColor } from '../lib/format';
   import { look } from '../lib/look.svelte';
   import { UNDO_SEND, settings, type Settings } from '../lib/settings.svelte';
@@ -10,6 +11,7 @@
   import RichText from './RichText.svelte';
 
   const SECTIONS = [
+    ['general', 'General', 'sliders'],
     ['write', 'Redacción', 'draft'],
     ['accounts', 'Cuentas', 'user'],
     ['privacy', 'Privacidad', 'shield'],
@@ -44,6 +46,19 @@
     return saveNow;
   });
 
+  let system = $state<SystemState | null>(null);
+  const readSystem = async () => (system = await (await api()).systemState());
+  void readSystem().catch(() => {});
+  async function change(c: SystemChange) {
+    try {
+      await (await api()).changeSystem(c);
+      await readSystem();
+      if (c === 'defaultMail') app.say('Pedido al sistema. Si pregunta, elige Cuelebre.');
+    } catch (e) {
+      app.say(`No se ha podido cambiar: ${errorText(e)}.`, true);
+    }
+  }
+
   async function set<K extends keyof Settings>(key: K, value: Settings[K]) {
     const why = await settings.set(key, value);
     if (why) app.say(`No se ha podido guardar el ajuste: ${why}`, true);
@@ -68,10 +83,10 @@
   }
 </script>
 
-{#snippet toggle(key: 'signReplies' | 'remoteImages', title: string, about: string)}
+{#snippet toggle(key: 'signReplies' | 'remoteImages' | 'notifications' | 'notificationSound' | 'notificationContent' | 'background', title: string, about: string, off = false)}
   <div class="opt">
     <span id={`pf-${key}`}><b>{title}</b><small>{about}</small></span>
-    <button class="sw" role="switch" aria-checked={S[key]} aria-labelledby={`pf-${key}`} onclick={() => set(key, !S[key])}><i></i></button>
+    <button class="sw" role="switch" aria-checked={S[key]} aria-labelledby={`pf-${key}`} disabled={off} onclick={() => set(key, !S[key])}><i></i></button>
   </div>
 {/snippet}
 
@@ -92,7 +107,22 @@
     </nav>
     <div class="pane scroll">
       <button class="ib close" onclick={close} aria-label="Cerrar las preferencias"><Icon name="x" /></button>
-      {#if ui.prefs === 'write'}
+      {#if ui.prefs === 'general'}
+        <h3>General</h3>
+        {@render toggle('notifications', 'Avisar del correo nuevo', 'Solo de lo que entra en la bandeja de entrada, y no si ya estás mirando Cuelebre.')}
+        {@render toggle('notificationContent', 'Enseñar quién escribe y qué dice', 'Apágalo si otras personas ven tu pantalla.', !S.notifications)}
+        {@render toggle('notificationSound', 'Con sonido', 'El que tenga el sistema para los avisos.', !S.notifications)}
+        {@render toggle('background', 'Seguir recibiendo correo al cerrar la ventana', 'Cuelebre se queda en el icono junto al reloj. Para cerrarlo del todo, elige Salir.')}
+        <div class="opt">
+          <span id="pf-auto"><b>Abrir al iniciar sesión</b><small>Arranca sin enseñar la ventana.</small></span>
+          <button class="sw" role="switch" aria-checked={system?.autostart ?? false} aria-labelledby="pf-auto" disabled={!system?.installed} onclick={() => change({ autostart: !system?.autostart })}><i></i></button>
+        </div>
+        <div class="opt">
+          <span><b>Programa de correo del sistema</b><small>Para que los enlaces de correo de otros programas abran Cuelebre.</small></span>
+          <button class="btn sm" disabled={!system?.installed} onclick={() => change('defaultMail')}>Usar Cuelebre</button>
+        </div>
+        {#if system && !system.installed}<p class="dev">Esta copia se ejecuta sin instalar: el sistema no enseña sus avisos, no la abre al iniciar sesión ni le pasa los enlaces.</p>{/if}
+      {:else if ui.prefs === 'write'}
         <h3>Redacción</h3>
         <div class="opt">
           <label for="pf-undo"><b>Deshacer el envío</b><small>Tiempo que espera cada mensaje antes de salir.</small></label>
@@ -220,6 +250,15 @@
   }
   input {
     width: 100%;
+  }
+  .sw:disabled {
+    opacity: 0.45;
+  }
+  .dev {
+    margin-top: 14px;
+    font-size: 12.5px;
+    color: var(--mut);
+    max-width: 62ch;
   }
   .mail {
     color: var(--ink2);
