@@ -31,7 +31,7 @@
   });
 </script>
 
-{#snippet seg<K extends 'mode' | 'reach' | 'grain' | 'density'>(k: K, label: string, opts: [Look[K], string][])}
+{#snippet seg<K extends 'mode' | 'reach' | 'grain' | 'density' | 'order'>(k: K, label: string, opts: [Look[K], string][])}
   <div class="seg" role="group" aria-label={label}>
     {#each opts as [v, text] (v)}
       <button aria-pressed={L[k] === v} onclick={() => look.set(k, v)}>{text}</button>
@@ -89,6 +89,8 @@
   {@render seg('grain', 'Intensidad del grano', [['nada', 'Nada'], ['sutil', 'Sutil'], ['marcado', 'Marcado']])}
   <h3>Densidad</h3>
   {@render seg('density', 'Densidad', [['comoda', 'Cómoda'], ['compacta', 'Compacta']])}
+  <h3>Orden de la conversación</h3>
+  {@render seg('order', 'Orden de la conversación', [['recent', 'Más reciente primero'], ['oldest', 'Más antiguo primero']])}
 
   {#if app.accounts.length}
     <p class="lkn">

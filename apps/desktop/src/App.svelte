@@ -168,7 +168,16 @@
       <Rail />
       <section class="work">
         <div class="tabs">
-          <div class="tab on veiled"><Icon name="inbox" /><span>{app.title}</span></div>
+          <div class="tab on veiled">
+            <Icon name="inbox" />
+            <h1 title={app.title}>{app.title}</h1>
+            {#if !app.loading && !app.listError}
+              <span class="tcount" title={`${app.threads.length} ${app.threads.length === 1 ? 'conversación cargada' : 'conversaciones cargadas'}`}>{app.threads.length}{app.hasMore ? '+' : ''}</span>
+            {/if}
+            {#if app.view.kind === 'search'}
+              <button class="ib" onclick={() => app.go({ kind: 'folder', accountId: null, folderId: null })} aria-label="Cerrar la búsqueda y volver a la bandeja" title="Cerrar la búsqueda"><Icon name="x" size={14} /></button>
+            {/if}
+          </div>
           <span class="tabnew" title="Las Views llegarán en una próxima versión"><Icon name="plus" size={14} /> Nueva View <small>Próximamente</small></span>
         </div>
         <div class="panel veiled">
@@ -258,10 +267,26 @@
   .tab :global(svg) {
     color: var(--acc);
   }
-  .tab span {
+  .tab h1 {
+    font: inherit;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .tcount {
+    color: var(--mut);
+    font-size: 12.5px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  .tab .ib {
+    width: 22px;
+    height: 22px;
+    margin-right: -6px;
+  }
+  .tab .ib :global(svg) {
+    color: inherit;
   }
   .tabnew {
     display: flex;

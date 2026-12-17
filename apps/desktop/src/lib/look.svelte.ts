@@ -12,10 +12,12 @@ export type Look = {
   reach: 'contenida' | 'amplia' | 'muy';
   grain: 'nada' | 'sutil' | 'marcado';
   density: 'comoda' | 'compacta';
+  /** Qué mensaje de una conversación va primero */
+  order: 'recent' | 'oldest';
 };
 
 const KEY = 'cuelebre.apariencia';
-const DEFAULTS: Look = { mode: 'auto', color: 'genciana', scene: 'cuelebre', time: 'auto', follow: false, reach: 'amplia', grain: 'sutil', density: 'comoda' };
+const DEFAULTS: Look = { mode: 'auto', color: 'genciana', scene: 'cuelebre', time: 'auto', follow: false, reach: 'amplia', grain: 'sutil', density: 'comoda', order: 'recent' };
 const PREVIEW_STEP = 2800;
 
 const oneOf = <T extends string>(v: unknown, opts: readonly T[], fallback: T): T => (opts.includes(v as T) ? (v as T) : fallback);
@@ -36,6 +38,7 @@ function load(): Look {
     reach: oneOf(o.reach, ['contenida', 'amplia', 'muy'], DEFAULTS.reach),
     grain: oneOf(o.grain, ['nada', 'sutil', 'marcado'], DEFAULTS.grain),
     density: oneOf(o.density, ['comoda', 'compacta'], DEFAULTS.density),
+    order: oneOf(o.order, ['recent', 'oldest'], DEFAULTS.order),
   };
 }
 

@@ -71,7 +71,6 @@
     overflow-wrap: anywhere;
     font-size: 14.5px;
     line-height: 1.6;
-    max-width: 68ch;
   }
   .text a {
     color: var(--acc-text);

@@ -35,15 +35,6 @@
 </script>
 
 <div class="listcol">
-  <div class="lhead">
-    <h1 title={app.title}>{app.title}</h1>
-    {#if !app.loading && !app.listError}
-      <span class="lcount" title={`${count} ${count === 1 ? 'conversación cargada' : 'conversaciones cargadas'}`}>{count}{app.hasMore ? '+' : ''}</span>
-    {/if}
-    {#if app.view.kind === 'search'}
-      <button class="ib" onclick={() => app.go({ kind: 'folder', accountId: null, folderId: null })} aria-label="Cerrar la búsqueda y volver a la bandeja" title="Cerrar la búsqueda"><Icon name="x" /></button>
-    {/if}
-  </div>
   <div class="list scroll" bind:this={list} onscroll={onScroll} role="listbox" aria-label={`Conversaciones de ${app.title}`} aria-busy={app.loading}>
     {#if app.loading}
       {#each { length: 7 } as _, i (i)}
@@ -91,34 +82,9 @@
     min-height: 0;
     min-width: 0;
   }
-  .lhead {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 10px 8px 6px 12px;
-    min-height: 42px;
-  }
-  h1 {
-    font: 600 17px var(--serif);
-    letter-spacing: 0.005em;
-    max-width: 78%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .lcount {
-    color: var(--mut);
-    font-size: 12.5px;
-    font-variant-numeric: tabular-nums;
-    margin-right: auto;
-  }
-  .lhead .ib {
-    width: 28px;
-    height: 28px;
-  }
   .list {
     flex: 1;
-    padding: 0 6px 8px;
+    padding: 6px 6px 8px;
     display: flex;
     flex-direction: column;
   }

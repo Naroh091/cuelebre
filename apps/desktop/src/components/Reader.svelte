@@ -3,6 +3,7 @@
   import { app } from '../lib/app.svelte';
   import { compose } from '../lib/compose.svelte';
   import { accountColor, folderIcon, folderName } from '../lib/format';
+  import { look } from '../lib/look.svelte';
   import { ui } from '../lib/ui.svelte';
   import Composer from './Composer.svelte';
   import Icon from './Icon.svelte';
@@ -10,6 +11,9 @@
 
   const t = $derived(app.openThread);
   const account = $derived(t ? app.account(t.accountId) : null);
+  // app.messages sigue en orden cronológico; solo se invierte al pintar.
+  const shown = $derived(look.look.order === 'recent' ? [...app.messages].reverse() : app.messages);
+  const replyFirst = $derived(look.look.order === 'recent');
 
   function moveMenu(e: MouseEvent) {
     const thread = t;
@@ -75,12 +79,15 @@
           <button class="btn sm" onclick={() => app.retryOpen()}>Reintentar</button>
         </div>
       {:else}
-        {#each app.messages as m (m.id)}
+        {#if replyFirst && compose.place === 'inline' && compose.draft}
+          <Composer draft={compose.draft} inline first />
+        {/if}
+        {#each shown as m (m.id)}
           <MessageView message={m} />
         {:else}
           <p class="state">Esta conversación no tiene mensajes en este equipo.</p>
         {/each}
-        {#if compose.place === 'inline' && compose.draft}
+        {#if !replyFirst && compose.place === 'inline' && compose.draft}
           <Composer draft={compose.draft} inline />
         {/if}
       {/if}
@@ -119,9 +126,6 @@
   .rbody {
     flex: 1;
     padding: 12px 22px 26px;
-  }
-  .rbody > :global(*) {
-    max-width: 760px;
   }
   .rsubj {
     font: 600 23px/1.2 var(--serif);

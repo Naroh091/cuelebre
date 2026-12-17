@@ -7,11 +7,40 @@
   import { ui } from '../lib/ui.svelte';
   import Icon from './Icon.svelte';
 
+  // Buzones plegados, recordados por cuenta. Sin almacenamiento, el plegado dura lo que la sesión.
+  const FOLD_KEY = 'cuelebre.barra.plegadas';
+  function storedFolded(): string[] {
+    try {
+      const raw = JSON.parse(localStorage.getItem(FOLD_KEY) ?? '[]');
+      return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+  let folded = $state<string[]>(storedFolded());
+
+  function toggleFold(id: string) {
+    folded = folded.includes(id) ? folded.filter((x) => x !== id) : [...folded, id];
+    try {
+      localStorage.setItem(FOLD_KEY, JSON.stringify(folded));
+    } catch {
+      // Sin almacenamiento, el plegado dura lo que la sesión.
+    }
+  }
+
   const v = $derived(app.view);
   const unified = $derived(v.kind === 'folder' && v.accountId === null);
 
   function isCurrent(accountId: string, folderId: number, inbox: boolean) {
     return v.kind === 'folder' && v.accountId === accountId && (v.folderId === folderId || (v.folderId === null && inbox));
+  }
+
+  function inboxUnread(accountId: string) {
+    return app.sortedFolders(accountId).find((f) => f.role === 'inbox')?.unread ?? 0;
+  }
+  // La vista actual pertenece a esta cuenta (aunque su carpeta esté oculta por el plegado).
+  function isActiveAccount(accountId: string) {
+    return v.kind === 'folder' && v.accountId === accountId;
   }
 
   function accountMenu(e: MouseEvent, a: Account) {
@@ -50,22 +79,37 @@
   {/if}
 
   {#each app.accounts as a, i (a.id)}
-    <div class="acc">
+    {@const closed = folded.includes(a.id)}
+    <div class="acc" class:active={closed && isActiveAccount(a.id)}>
       <h2 title={a.displayName}>
-        <i class="acc-dot" style:--dot={accountColor(i)}></i><span>{a.email}</span>
+        <button class="fold" onclick={() => toggleFold(a.id)} aria-expanded={!closed} aria-controls={`carpetas-${a.id}`} title={closed ? 'Mostrar las carpetas' : 'Ocultar las carpetas'}>
+          <span class="chev" class:closed><Icon name="chev" size={14} /></span>
+          <i class="acc-dot" style:--dot={accountColor(i)}></i><span class="mail">{a.email}</span>
+          {#if closed && inboxUnread(a.id)}<span class="n" aria-label={`${inboxUnread(a.id)} sin leer en la bandeja de entrada`}>{inboxUnread(a.id)}</span>{/if}
+        </button>
       </h2>
-      <button class="ib more" onclick={(e) => accountMenu(e, a)} aria-haspopup="menu" aria-label={`Opciones de la cuenta ${a.email}`} title="Opciones de la cuenta">
-        <Icon name="chev" size={14} />
+      <button
+        class="ib more"
+        class:open={ui.menu?.anchor?.dataset.acc === a.id}
+        data-acc={a.id}
+        onclick={(e) => accountMenu(e, a)}
+        aria-haspopup="menu"
+        aria-label={`Opciones de la cuenta ${a.email}`}
+        title="Opciones de la cuenta"
+      >
+        <Icon name="dots" size={16} />
       </button>
     </div>
-    {#each app.sortedFolders(a.id) as f (f.id)}
-      <button class="nav" aria-current={isCurrent(a.id, f.id, f.role === 'inbox')} onclick={() => app.go({ kind: 'folder', accountId: a.id, folderId: f.id })} title={f.path}>
-        <Icon name={folderIcon(f)} /><span>{folderName(f)}</span>
-        {#if f.unread}<span class="n" aria-label={`${f.unread} sin leer`}>{f.unread}</span>{/if}
-      </button>
-    {:else}
-      <p class="none">Aún no hay carpetas. Aparecerán al terminar la primera sincronización.</p>
-    {/each}
+    <div class="folders" id={`carpetas-${a.id}`} hidden={closed}>
+      {#each app.sortedFolders(a.id) as f (f.id)}
+        <button class="nav" aria-current={isCurrent(a.id, f.id, f.role === 'inbox')} onclick={() => app.go({ kind: 'folder', accountId: a.id, folderId: f.id })} title={f.path}>
+          <Icon name={folderIcon(f)} /><span>{folderName(f)}</span>
+          {#if f.unread}<span class="n" aria-label={`${f.unread} sin leer`}>{f.unread}</span>{/if}
+        </button>
+      {:else}
+        <p class="none">Aún no hay carpetas. Aparecerán al terminar la primera sincronización.</p>
+      {/each}
+    </div>
   {/each}
 </nav>
 
@@ -99,21 +143,70 @@
   .acc h2 {
     flex: 1;
     min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 7px;
     font: 500 12px var(--ui);
     color: var(--ink2);
   }
-  .acc h2 span {
+  .fold {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: 100%;
+    min-width: 0;
+    padding: 2px 2px 2px 0;
+    border-radius: var(--r1, 4px);
+    text-align: left;
+    color: inherit;
+    font: inherit;
+  }
+  .fold:hover {
+    color: var(--ink);
+  }
+  .acc.active .fold {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .chev {
+    display: flex;
+    flex: none;
+    transition: transform 0.15s ease;
+  }
+  .chev.closed {
+    transform: rotate(-90deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chev {
+      transition: none;
+    }
+  }
+  .mail {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
   }
+  .fold .n {
+    font-weight: 400;
+    padding-left: 4px;
+  }
+  .folders {
+    display: flex;
+    flex-direction: column;
+  }
+  .folders[hidden] {
+    display: none;
+  }
+  /* Lo secundario aparece al pasar el ratón o al enfocar; ocupa su sitio siempre, así no hay saltos. */
   .more {
     width: 20px;
     height: 20px;
     margin-bottom: -2px;
+    opacity: 0;
+  }
+  .acc:hover .more,
+  .acc:focus-within .more,
+  .more:focus-visible,
+  .more.open {
+    opacity: 1;
   }
   .nav {
     display: flex;

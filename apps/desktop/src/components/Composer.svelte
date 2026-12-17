@@ -7,7 +7,7 @@
   import AddressField from './AddressField.svelte';
   import Icon from './Icon.svelte';
 
-  let { draft: d, inline }: { draft: Editing; inline: boolean } = $props();
+  let { draft: d, inline, first = false }: { draft: Editing; inline: boolean; first?: boolean } = $props();
   let root = $state<HTMLElement>();
   let body = $state<HTMLTextAreaElement>();
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -20,7 +20,11 @@
   $effect(() => {
     void d.id;
     if (!root) return;
-    if (inline) root.scrollIntoView({ block: 'nearest' });
+    // Se repite al acabar el turno: el cuerpo ajusta su altura justo después y podría quedar cortado por abajo.
+    if (inline) {
+      root.scrollIntoView({ block: 'nearest' });
+      queueMicrotask(() => root?.scrollIntoView({ block: 'nearest' }));
+    }
     // El cursor del cuerpo queda arriba, antes de la cita o del mensaje reenviado.
     body?.setSelectionRange(0, 0);
     if (d.mode === 'new' || d.mode === 'forward') root.querySelector<HTMLInputElement>('[data-field="to"]')?.focus();
@@ -50,7 +54,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="composer" class:inline aria-label={heading} bind:this={root} onkeydown={onKey}>
+<section class="composer" class:inline class:first aria-label={heading} bind:this={root} onkeydown={onKey}>
   <h2>{heading}</h2>
 
   {#if app.accounts.length > 1}
@@ -108,10 +112,17 @@
   }
   /* Al pie del hilo: sin caja, solo un filete que lo separa de los mensajes */
   .composer.inline {
+    max-width: none;
     flex: none;
     padding: 18px 4px 4px;
     margin-top: 10px;
     border-top: 1px solid var(--line);
+  }
+  /* Arriba del hilo: sin filete propio; lo pone el primer mensaje al empezar con borde superior */
+  .composer.inline.first {
+    margin: 0 0 6px;
+    padding: 6px 4px 14px;
+    border-top: 0;
   }
   h2 {
     font: 600 19px/1.2 var(--serif);
