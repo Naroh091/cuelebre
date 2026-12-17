@@ -9,6 +9,8 @@ import { ui } from './ui.svelte';
 export const PAGE = 50;
 /** Lo que dura el aviso con «Deshacer»: algo menos de lo que el núcleo espera antes de enviar la orden (`UNDO_WINDOW`). */
 const UNDO_MS = 8000;
+/** Al recorrer la lista deprisa, los mensajes solo se cargan (y se marcan como leídos) donde uno se detiene este tiempo. */
+const SETTLE_MS = 150;
 
 export type View =
   /** `accountId` nulo: bandeja unificada de todas las cuentas. `folderId` nulo: la bandeja de entrada de la cuenta. */
@@ -144,7 +146,8 @@ class AppState {
       this.folders[accountId] = await this.#api.listFolders(accountId);
       await this.loadList(true);
       const t = this.openThread;
-      if (t && t.accountId === accountId) await this.#loadMessages(t, true);
+      // Si se está abriendo, esa carga ya traerá lo nuevo.
+      if (t && t.accountId === accountId && !this.messagesLoading) await this.#loadMessages(t, true);
     } catch (e) {
       this.say(errorText(e), true);
     }
@@ -229,9 +232,8 @@ class AppState {
 
   go(view: View): Promise<void> {
     this.view = view;
-    this.quick = null;
-    this.openKey = this.cursorKey = null;
-    this.messages = [];
+    this.closeThread();
+    this.cursorKey = null;
     this.messagesError = null;
     return this.loadList();
   }
@@ -328,13 +330,14 @@ class AppState {
     return this.#api.searchThreads(accountId, email, 8);
   }
 
+  /** Pasa a otra conversación de la lista y la abre. */
   moveCursor(delta: number) {
     const list = this.threads;
     if (!list.length) return;
     const from = this.cursorKey ?? this.openKey;
     const i = list.findIndex((t) => threadKey(t) === from);
     const next = list[Math.min(list.length - 1, Math.max(0, i === -1 ? 0 : i + delta))];
-    if (next) this.cursorKey = threadKey(next);
+    if (next) void this.open(next, SETTLE_MS);
     if (i + delta >= list.length - 5) void this.loadMore();
   }
 
@@ -347,7 +350,8 @@ class AppState {
     return v.folderId ?? this.roleFolder(t.accountId, 'inbox')?.id ?? null;
   }
 
-  async open(t: Thread) {
+  /** Abre una conversación. Con `settle`, espera ese tiempo antes de cargarla por si se pasa de largo. */
+  async open(t: Thread, settle = 0) {
     const key = threadKey(t);
     this.cursorKey = key;
     if (this.openKey === key) return;
@@ -355,20 +359,27 @@ class AppState {
     this.openKey = key;
     this.messages = [];
     this.expanded.clear();
-    await this.#loadMessages(t, false);
+    await this.#loadMessages(t, false, settle);
   }
 
   closeThread() {
+    // Una carga a medias ya no debe mostrarse ni marcar nada como leído.
+    this.#openToken++;
+    this.messagesLoading = false;
     this.quick = null;
     this.openKey = null;
     this.messages = [];
   }
 
-  async #loadMessages(t: Thread, keep: boolean) {
+  async #loadMessages(t: Thread, keep: boolean, settle = 0) {
     const token = ++this.#openToken;
     if (!keep) this.messagesLoading = true;
     this.messagesError = null;
     try {
+      if (settle) {
+        await new Promise((done) => setTimeout(done, settle));
+        if (token !== this.#openToken) return;
+      }
       const msgs = await this.#api.getThread(t.id, this.#contextFolder(t));
       if (token !== this.#openToken) return;
       // Lo que llega nuevo con una sincronización (por ejemplo, tu respuesta recién enviada) se muestra desplegado.
@@ -459,15 +470,18 @@ class AppState {
     }
   }
 
-  /** Quita la conversación de la lista y deja el cursor en la siguiente. */
+  /** Quita la conversación de la lista y pasa a la siguiente; si estaba abierta, abre esa. */
   #drop(t: Thread) {
     const key = threadKey(t);
     const i = this.threads.findIndex((x) => threadKey(x) === key);
     if (i === -1) return;
     const next = this.threads[i + 1] ?? this.threads[i - 1] ?? null;
     this.threads.splice(i, 1);
-    if (this.openKey === key) this.closeThread();
     if (this.cursorKey === key) this.cursorKey = next ? threadKey(next) : null;
+    if (this.openKey === key) {
+      this.closeThread();
+      if (next) void this.open(next, SETTLE_MS);
+    }
   }
 
   /**
@@ -500,6 +514,8 @@ class AppState {
 
   /** Quita una conversación de donde está y, si tiene vuelta atrás, ofrece deshacerlo. */
   async #take(t: Thread, msgs: Message[], done: string, undoable: boolean, run: (folderId: number, uids: number[]) => Promise<number>) {
+    // Dos pulsaciones muy seguidas no deben mandar la misma orden dos veces.
+    if (!this.threads.some((x) => threadKey(x) === threadKey(t))) return;
     const undo: Undo = { accountId: t.accountId, tasks: Promise.resolve([]), view: this.view, wasOpen: this.openKey === threadKey(t) };
     try {
       this.#bumpUnread(t.accountId, msgs.filter((m) => !m.flags.seen), -1);
@@ -540,7 +556,7 @@ class AppState {
       // Se deja como estaba, salvo que ya se esté mirando otra cosa.
       const back = this.view === u.view ? this.threads.find((t) => t.accountId === u.accountId && threads.includes(t.id)) : undefined;
       if (!back) return;
-      if (u.wasOpen && this.openKey === null) await this.open(back);
+      if (u.wasOpen) await this.open(back);
       else this.cursorKey = threadKey(back);
     } catch (e) {
       await this.#failed(e, u.accountId);

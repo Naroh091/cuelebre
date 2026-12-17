@@ -55,7 +55,7 @@
     <div class="empty">
       <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18v12H3zM3 7l9 7 9-7" /></svg>
       <p><b>Elige una conversación</b></p>
-      <p>Muévete por la lista con <kbd>J</kbd> y <kbd>K</kbd> o con las flechas, y abre con <kbd>Intro</kbd>.</p>
+      <p>Muévete por la lista con <kbd>J</kbd> y <kbd>K</kbd> o con las flechas.</p>
     </div>
   {:else}
     <header class="rhead">
@@ -152,6 +152,13 @@
     align-items: center;
     color: var(--mut);
     padding: 14px 4px;
+    /* Solo aparece si la carga tarda: al pasar de un correo a otro no debe parpadear */
+    animation: late 0.01s 0.3s backwards;
+  }
+  @keyframes late {
+    from {
+      opacity: 0;
+    }
   }
   .parked {
     display: flex;
