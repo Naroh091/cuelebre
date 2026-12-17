@@ -6,6 +6,7 @@ pub mod account;
 pub mod drafts;
 pub mod imap;
 pub mod oauth;
+pub mod search;
 pub mod smtp;
 pub mod sync;
 pub mod tasks;

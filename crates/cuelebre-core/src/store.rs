@@ -13,6 +13,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::correspondent;
 use crate::mime::ParsedMessage;
 use crate::model::{Address, FolderRole, MessageFlags};
+use crate::query::{self, Day, QueryError};
+use rusqlite::types::Value;
 
 /// Migraciones en orden. Nunca se edita una ya publicada: se añade otra.
 const MIGRATIONS: &[&str] = &[
@@ -229,6 +231,15 @@ const MIGRATIONS: &[&str] = &[
         value  TEXT NOT NULL
     ) STRICT;
     ",
+    // 6: buscar por fecha sin leer cada mensaje entero, y conservar lo que
+    // trae una búsqueda en el servidor aunque quede fuera de lo sincronizado.
+    r"
+    ALTER TABLE message ADD COLUMN kept INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX message_for_search ON message (
+        account_id, date DESC, id DESC, thread_id, folder_id,
+        seen, flagged, answered, draft, deleted, has_attachments
+    );
+    ",
 ];
 
 /// Migración tras la que hay que contar a las personas del correo ya guardado.
@@ -245,6 +256,8 @@ pub enum StoreError {
     TooNew { found: u32, supported: u32 },
     #[error("dato JSON no válido: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("{0}")]
+    Query(#[from] QueryError),
 }
 
 type Result<T> = std::result::Result<T, StoreError>;
@@ -444,6 +457,21 @@ fn names_and_emails(lists: &[&[Address]]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Principio y fin de lo encontrado en los textos de [`Found`].
+pub const MARK_START: char = '\u{2}';
+pub const MARK_END: char = '\u{3}';
+
+/// Un hilo encontrado en una búsqueda.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub thread: ThreadSummary,
+    /// Asunto del mensaje encontrado, con las palabras buscadas marcadas, si
+    /// alguna está en él.
+    pub subject: Option<String>,
+    /// Trozo del cuerpo con las palabras buscadas marcadas.
+    pub excerpt: Option<String>,
 }
 
 /// Fila resumida de un hilo, para la lista de conversaciones.
@@ -1442,50 +1470,114 @@ impl Store {
         )?)
     }
 
-    /// Hilos con algún mensaje que coincide con la búsqueda, del más
-    /// relevante al menos relevante.
-    pub fn search_threads(
-        &self,
-        account_id: &str,
-        query: &str,
-        limit: u32,
-    ) -> Result<Vec<ThreadSummary>> {
-        let query = fts_query(query);
-        if query.is_empty() {
-            return Ok(Vec::new());
-        }
-        // bm25 no puede usarse dentro de una agregación, así que los hilos
-        // repetidos se descartan aquí. Se piden más filas de las necesarias
-        // porque varios mensajes pueden ser del mismo hilo.
-        let mut statement = self.conn.prepare(
-            "SELECT m.thread_id FROM message_fts JOIN message m ON m.id = message_fts.rowid
-             WHERE message_fts MATCH ?1 AND m.account_id = ?2 AND m.thread_id IS NOT NULL
-             ORDER BY bm25(message_fts, 5.0, 3.0, 1.0, 1.0) LIMIT ?3",
+    /// El día de hoy en la hora del equipo, para las fechas de las búsquedas.
+    pub fn today(&self) -> Result<Day> {
+        let (year, month, day) = self.conn.query_row(
+            "SELECT CAST(strftime('%Y', 'now', 'localtime') AS INTEGER),
+                    CAST(strftime('%m', 'now', 'localtime') AS INTEGER),
+                    CAST(strftime('%d', 'now', 'localtime') AS INTEGER)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
-        let rows = statement
-            .query_map(params![query, account_id, limit.saturating_mul(8)], |row| {
-                row.get::<_, i64>(0)
-            })?;
-        let mut ids: Vec<i64> = Vec::new();
-        for id in rows {
-            let id = id?;
-            if !ids.contains(&id) {
-                ids.push(id);
+        Ok(Day { year, month, day })
+    }
+
+    /// Hilos con algún mensaje que cumpla la consulta, del más reciente al más
+    /// antiguo, con lo encontrado marcado entre [`MARK_START`] y [`MARK_END`].
+    ///
+    /// La consulta admite filtros como `from:bea is:unread`: véase [`query`].
+    pub fn search_threads(&self, account_id: &str, query: &str, limit: u32) -> Result<Vec<Found>> {
+        let Some(query) = query::parse(query, self.today()?)? else {
+            return Ok(Vec::new());
+        };
+        let sql = query::sql(&query);
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT m.thread_id, m.id
+             FROM message m INDEXED BY message_for_search JOIN folder f ON f.id = m.folder_id
+             WHERE m.account_id = ? AND m.thread_id IS NOT NULL AND m.deleted = 0 AND {}
+             ORDER BY m.date DESC, m.id DESC",
+            sql.condition
+        ))?;
+        let params = std::iter::once(Value::from(account_id.to_owned())).chain(sql.params);
+        let mut rows = statement.query(rusqlite::params_from_iter(params))?;
+        // Se recorre el índice por fecha y se deja de leer al llenar la página.
+        // Varios mensajes pueden ser del mismo hilo: se queda el más reciente.
+        let mut hits: Vec<(i64, i64)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        while hits.len() < limit as usize
+            && let Some(row) = rows.next()?
+        {
+            let thread: i64 = row.get(0)?;
+            if seen.insert(thread) {
+                hits.push((thread, row.get(1)?));
             }
         }
-        let mut threads = Vec::new();
-        for id in ids.into_iter().take(limit as usize) {
+        let mut found = Vec::with_capacity(hits.len());
+        for (thread_id, message_id) in hits {
             let thread = self
                 .conn
                 .query_row(
                     &format!("SELECT {THREAD_COLUMNS} FROM thread t WHERE t.id = ?1"),
-                    [id],
+                    [thread_id],
                     thread_from_row,
                 )
                 .optional()?;
-            threads.extend(thread);
+            let Some(thread) = thread else { continue };
+            let marked = match &sql.highlight {
+                Some(highlight) => self
+                    .conn
+                    .query_row(
+                        "SELECT highlight(message_fts, 0, char(2), char(3)),
+                                snippet(message_fts, 3, char(2), char(3), '…', 24)
+                         FROM message_fts WHERE rowid = ?1 AND message_fts MATCH ?2",
+                        params![message_id, highlight],
+                        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                    )
+                    .optional()?,
+                None => None,
+            };
+            let has_mark = |text: &String| text.contains(MARK_START);
+            let (subject, excerpt) = marked.unzip();
+            found.push(Found {
+                thread,
+                subject: subject.filter(has_mark),
+                excerpt: excerpt
+                    .filter(has_mark)
+                    .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" ")),
+            });
         }
-        Ok(threads)
+        Ok(found)
+    }
+
+    /// Marca mensajes para conservarlos aunque la sincronización solo siga
+    /// los más recientes de su carpeta.
+    pub fn keep_messages(&self, folder_id: i64, uids: &[u32]) -> Result<()> {
+        let mut statement = self
+            .conn
+            .prepare("UPDATE message SET kept = 1 WHERE folder_id = ?1 AND uid = ?2")?;
+        for uid in uids {
+            statement.execute(params![folder_id, uid])?;
+        }
+        Ok(())
+    }
+
+    /// Mensajes de una carpeta marcados con [`Store::keep_messages`].
+    pub fn kept_uids(&self, folder_id: i64) -> Result<Vec<u32>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT uid FROM message WHERE folder_id = ?1 AND kept = 1 ORDER BY uid")?;
+        let rows = statement.query_map([folder_id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// De estos UID de una carpeta, los que aún no están guardados.
+    pub fn missing_uids(&self, folder_id: i64, uids: &[u32]) -> Result<Vec<u32>> {
+        let known: std::collections::HashSet<u32> = self.uids(folder_id)?.into_iter().collect();
+        Ok(uids
+            .iter()
+            .copied()
+            .filter(|uid| !known.contains(uid))
+            .collect())
     }
 
     /// Cuerpo guardado de un mensaje: `(texto, html)`. `None` si aún no se ha descargado.
@@ -1503,17 +1595,18 @@ impl Store {
     /// Busca en asunto, remitente, destinatarios y cuerpo. Los resultados van
     /// del más relevante al menos relevante.
     pub fn search(&self, account_id: &str, query: &str, limit: u32) -> Result<Vec<MessageSummary>> {
-        let query = fts_query(query);
-        if query.is_empty() {
+        let Some(query) = query::parse(query, self.today()?)? else {
             return Ok(Vec::new());
-        }
+        };
+        let sql = query::sql(&query);
         let mut statement = self.conn.prepare(&format!(
-            "SELECT {SUMMARY_COLUMNS}
-             FROM message_fts JOIN message m ON m.id = message_fts.rowid
-             WHERE message_fts MATCH ?1 AND m.account_id = ?2
-             ORDER BY bm25(message_fts, 5.0, 3.0, 1.0, 1.0) LIMIT ?3"
+            "SELECT {SUMMARY_COLUMNS} FROM message m JOIN folder f ON f.id = m.folder_id
+             WHERE m.account_id = ? AND m.deleted = 0 AND {}
+             ORDER BY m.date DESC, m.id DESC LIMIT {limit}",
+            sql.condition
         ))?;
-        let rows = statement.query_map(params![query, account_id, limit], summary_from_row)?;
+        let params = std::iter::once(Value::from(account_id.to_owned())).chain(sql.params);
+        let rows = statement.query_map(rusqlite::params_from_iter(params), summary_from_row)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }
@@ -2199,6 +2292,266 @@ mod tests {
         assert_eq!(store.folder_counts(archive).unwrap(), (1, 1));
     }
 
+    /// Una bandeja con un poco de todo para probar los filtros.
+    fn store_to_search() -> Store {
+        let (mut store, inbox) = store_with_inbox();
+        let trash = store
+            .upsert_folder(
+                ACCOUNT,
+                "Papelera",
+                Some("/"),
+                Some(FolderRole::Trash),
+                true,
+            )
+            .unwrap();
+        let project = store
+            .upsert_folder(ACCOUNT, "Proyectos/Lanzamiento", Some("/"), None, true)
+            .unwrap();
+        let mut add = |folder: i64, uid: u32, from: &str, subject: &str, date: &str, body: &str| {
+            let raw = format!(
+                "From: {from}\r\nTo: Ana <ana@cuelebre.test>\r\nSubject: {subject}\r\n\
+                 Date: {date}\r\nMessage-ID: <b{folder}-{uid}@x>\r\nContent-Type: text/plain; \
+                 charset=utf-8\r\n\r\n{body}\r\n"
+            );
+            let state = RemoteState {
+                uid,
+                flags: MessageFlags {
+                    seen: uid.is_multiple_of(2),
+                    flagged: uid == 3,
+                    ..MessageFlags::default()
+                },
+                ..RemoteState::default()
+            };
+            let parsed = mime::parse(ACCOUNT, raw.as_bytes()).unwrap();
+            store
+                .upsert_message(ACCOUNT, folder, &state, &parsed, true)
+                .unwrap();
+        };
+        let bea = "Bea Campos <bea@cuelebre.test>";
+        let gorka = "Gorka Etxea <gorka@estudio.example>";
+        add(
+            inbox,
+            1,
+            bea,
+            "Reunión del lunes",
+            "Mon, 02 Mar 2026 10:00:00 +0000",
+            "Nos vemos en la sala grande.",
+        );
+        add(
+            inbox,
+            2,
+            gorka,
+            "Factura de marzo",
+            "Tue, 10 Mar 2026 10:00:00 +0000",
+            "Adjunto la factura. El importe incluye la reunión de arranque.",
+        );
+        add(
+            inbox,
+            3,
+            gorka,
+            "Presupuesto",
+            "Thu, 15 Jan 2026 10:00:00 +0000",
+            "Te paso las facturas pendientes y el presupuesto.",
+        );
+        add(
+            trash,
+            4,
+            bea,
+            "Factura vieja",
+            "Sat, 10 Jan 2026 10:00:00 +0000",
+            "Esta ya no vale.",
+        );
+        add(
+            project,
+            5,
+            bea,
+            "Lanzamiento: fechas",
+            "Fri, 20 Mar 2026 10:00:00 +0000",
+            "Propongo el 14 de abril.",
+        );
+        store
+    }
+
+    #[test]
+    fn filters_narrow_what_is_found() {
+        let store = store_to_search();
+        let subjects = |query: &str| -> Vec<String> {
+            store
+                .search_threads(ACCOUNT, query, 20)
+                .unwrap()
+                .into_iter()
+                .map(|found| found.thread.subject)
+                .collect()
+        };
+        // Del más reciente al más antiguo, sin tildes ni plurales, y sin la papelera.
+        assert_eq!(subjects("factura"), ["Factura de marzo", "Presupuesto"]);
+        assert_eq!(subjects("FACTURAS"), subjects("factura"));
+        assert_eq!(
+            subjects("reunion"),
+            ["Factura de marzo", "Reunión del lunes"]
+        );
+        assert_eq!(subjects("reuniones"), subjects("reunión"));
+        assert_eq!(subjects("in:trash factura"), ["Factura vieja"]);
+        assert_eq!(subjects("in:all factura").len(), 3);
+        assert_eq!(subjects("de:gorka -asunto:factura"), ["Presupuesto"]);
+        assert_eq!(
+            subjects("from:bea OR is:starred"),
+            ["Lanzamiento: fechas", "Reunión del lunes", "Presupuesto"]
+        );
+        assert_eq!(
+            subjects("is:unread"),
+            ["Lanzamiento: fechas", "Reunión del lunes", "Presupuesto"]
+        );
+        assert_eq!(subjects("is:read"), ["Factura de marzo"]);
+        assert_eq!(subjects("en:lanzamiento"), ["Lanzamiento: fechas"]);
+        assert_eq!(
+            subjects("in:Proyectos/Lanzamiento"),
+            subjects("en:lanzamiento")
+        );
+        assert_eq!(subjects("in:lanza"), Vec::<String>::new());
+        assert_eq!(subjects("in:%"), Vec::<String>::new());
+        assert_eq!(
+            subjects("desde:2026-03-01 antes:2026-03-15"),
+            ["Factura de marzo", "Reunión del lunes"]
+        );
+        assert_eq!(subjects("before:2026-02"), ["Presupuesto"]);
+        assert_eq!(
+            subjects("(reunión OR presupuesto) de:gorka"),
+            ["Factura de marzo", "Presupuesto"]
+        );
+        assert_eq!(subjects("\"sala grande\""), ["Reunión del lunes"]);
+        assert_eq!(subjects("\"grande sala\""), Vec::<String>::new());
+        assert_eq!(subjects("to:ana has:attachment"), Vec::<String>::new());
+        // Nada de lo que se escriba llega al índice como operador.
+        for odd in [
+            "\"",
+            "a\"b",
+            "NEAR(a b)",
+            "subject:\"",
+            "*",
+            "a* OR",
+            "col:x",
+            "^a",
+            "{a}",
+            "a AND",
+        ] {
+            store.search_threads(ACCOUNT, odd, 20).unwrap();
+        }
+        assert!(matches!(
+            store.search_threads(ACCOUNT, "before:nunca", 20),
+            Err(StoreError::Query(_))
+        ));
+    }
+
+    #[test]
+    fn what_was_found_is_marked() {
+        let store = store_to_search();
+        let found = store
+            .search_threads(ACCOUNT, "facturas importe", 20)
+            .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(
+            found[0].subject.as_deref(),
+            Some("\u{2}Factura\u{3} de marzo")
+        );
+        assert_eq!(
+            found[0].excerpt.as_deref(),
+            Some(
+                "Adjunto la \u{2}factura\u{3}. El \u{2}importe\u{3} incluye la reunión de arranque."
+            )
+        );
+        // Lo que se excluye no se marca, y sin texto no hay nada que marcar.
+        let found = store
+            .search_threads(ACCOUNT, "presupuesto -xyz", 20)
+            .unwrap();
+        assert!(!found[0].excerpt.as_deref().unwrap().contains("xyz"));
+        let found = store.search_threads(ACCOUNT, "is:starred", 20).unwrap();
+        assert_eq!(
+            (found[0].subject.clone(), found[0].excerpt.clone()),
+            (None, None)
+        );
+    }
+
+    /// Se ejecuta a mano: `cargo test -p cuelebre-core --release -- --ignored big`.
+    #[test]
+    #[ignore = "tarda; mide la búsqueda en un buzón grande"]
+    fn big_mailboxes_are_searched_quickly() {
+        const WORDS: [&str; 16] = [
+            "factura",
+            "reunión",
+            "presupuesto",
+            "viaje",
+            "informe",
+            "contrato",
+            "pedido",
+            "entrega",
+            "proyecto",
+            "revisión",
+            "calendario",
+            "oferta",
+            "pago",
+            "billete",
+            "reserva",
+            "nota",
+        ];
+        let (mut store, inbox) = store_with_inbox();
+        let total = 100_000u32;
+        for uid in 1..=total {
+            let pick = |n: u32| WORDS[((uid.wrapping_mul(2_654_435_761) >> n) % 16) as usize];
+            // Relleno variado y, en uno de cada diez mensajes, cada palabra buscada.
+            let mix = |n: u32| uid.wrapping_add(n).wrapping_mul(2_246_822_519) >> 7;
+            let mut body: Vec<String> = (0..60).map(|n| format!("w{}", mix(n) % 5000)).collect();
+            for (n, word) in WORDS.iter().enumerate() {
+                if mix(100 + n as u32).is_multiple_of(10) {
+                    body.push((*word).to_owned());
+                }
+            }
+            let raw = format!(
+                "From: Persona {a} <p{a}@cuelebre.test>\r\nTo: ana@cuelebre.test\r\n\
+                 Subject: {} {} {uid}\r\nDate: Mon, 02 Mar 2026 10:00:00 +0000\r\n\
+                 Message-ID: <g{uid}@x>\r\n\r\n{}\r\n",
+                pick(3),
+                pick(9),
+                body.join(" "),
+                a = uid % 300,
+            );
+            let state = RemoteState {
+                uid,
+                internal_date: Some(1_700_000_000 + i64::from(uid) * 60),
+                flags: MessageFlags {
+                    seen: !uid.is_multiple_of(10),
+                    ..MessageFlags::default()
+                },
+                ..RemoteState::default()
+            };
+            let parsed = mime::parse(ACCOUNT, raw.as_bytes()).unwrap();
+            store
+                .upsert_message(ACCOUNT, inbox, &state, &parsed, true)
+                .unwrap();
+        }
+        for query in [
+            "factura",
+            "fact",
+            "factura reunión viaje",
+            "de:p17 presupuesto",
+            "is:unread",
+            "asunto:contrato is:unread antes:2026-04",
+            "(oferta OR pago) -billete de:p4",
+            "\"no está\"",
+            "99999",
+        ] {
+            let start = std::time::Instant::now();
+            let found = store.search_threads(ACCOUNT, query, 50).unwrap();
+            let took = start.elapsed();
+            println!(
+                "{:>4} ms  {:>2} hilos  {query}",
+                took.as_millis(),
+                found.len()
+            );
+            assert!(took.as_millis() < 100, "{query}: {took:?}");
+        }
+    }
+
     #[test]
     fn searching_returns_each_matching_thread_once() {
         let (mut store, inbox) = store_with_inbox();
@@ -2218,7 +2571,13 @@ mod tests {
             .unwrap();
         let word = thread.subject.split_whitespace().last().unwrap();
         let found = store.search_threads(ACCOUNT, word, 10).unwrap();
-        assert_eq!(found.iter().filter(|hit| hit.id == thread.id).count(), 1);
+        assert_eq!(
+            found
+                .iter()
+                .filter(|hit| hit.thread.id == thread.id)
+                .count(),
+            1
+        );
         assert!(store.search_threads(ACCOUNT, "", 10).unwrap().is_empty());
         assert!(store.search_threads("otra", word, 10).unwrap().is_empty());
     }

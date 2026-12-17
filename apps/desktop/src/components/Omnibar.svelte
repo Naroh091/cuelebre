@@ -5,6 +5,7 @@
   import { errorText, type Thread } from '../lib/api';
   import { addrName, relTime } from '../lib/format';
   import Icon from './Icon.svelte';
+  import Marked from './Marked.svelte';
 
   const WAIT = 250;
   let query = $state('');
@@ -19,12 +20,31 @@
 
   const q = $derived(query.trim());
 
+  /** Filtros que se pueden escribir, con un ejemplo. Los que acaban en dos puntos esperan algo detrás. */
+  const FILTERS: [string, string][] = [
+    ['de:', 'quien lo envía'],
+    ['para:', 'a quien va'],
+    ['asunto:', 'solo en el asunto'],
+    ['es:noleido', 'sin leer'],
+    ['es:destacado', 'con estrella'],
+    ['tiene:adjunto', 'con ficheros'],
+    ['desde:', 'ayer, 7d, 2026-01-31'],
+    ['antes:', 'una fecha'],
+    ['en:', 'una carpeta, papelera, todo'],
+  ];
+
+  function addFilter(filter: string) {
+    query = `${query.trimEnd()} ${filter}`.trimStart() + (filter.endsWith(':') ? '' : ' ');
+    input.focus();
+    onInput();
+  }
+
   function onInput() {
     clearTimeout(timer);
     hi = -1;
     error = null;
     if (!q) {
-      open = false;
+      busy = false;
       results = [];
       return;
     }
@@ -83,7 +103,7 @@
       autocomplete="off"
       spellcheck="false"
       role="combobox"
-      aria-expanded={open}
+      aria-expanded={open && !!q}
       aria-controls="q-results"
       aria-autocomplete="list"
       aria-activedescendant={hi >= 0 ? `q-r${hi}` : undefined}
@@ -91,12 +111,22 @@
       placeholder="Busca en tu correo"
       oninput={onInput}
       onkeydown={onKey}
-      onfocus={() => (open = !!q)}
+      onfocus={() => (open = true)}
       onblur={() => setTimeout(() => (open = false), 120)}
     />
     {#if busy}<Icon name="sync" size={14} spin />{:else}<kbd>/</kbd>{/if}
   </div>
-  {#if open}
+  {#if open && !q}
+    <div class="spop hints">
+      <p class="msg">Escribe lo que recuerdes, o afina con filtros:</p>
+      <div class="filters">
+        {#each FILTERS as [filter, about] (filter)}
+          <button class="filter" onmousedown={(e) => e.preventDefault()} onclick={() => addFilter(filter)}><code>{filter}</code>{about}</button>
+        {/each}
+      </div>
+      <p class="msg small">Junta varios, pon <code>-</code> delante para excluir, <code>O</code> entre dos opciones y comillas para una frase exacta.</p>
+    </div>
+  {:else if open}
     <div class="spop" id="q-results" role="listbox" aria-label="Resultados de la búsqueda">
       {#if error}
         <p class="msg bad">{error}</p>
@@ -105,9 +135,9 @@
       {:else}
         {#each results as t, i (threadKey(t))}
           <button id={`q-r${i}`} class="res" class:hi={hi === i} role="option" aria-selected={hi === i} onmousedown={(e) => e.preventDefault()} onclick={() => showAll(t)}>
-            <span class="s1">{t.subject || '(sin asunto)'}</span>
+            <span class="s1">{#if t.markedSubject}<Marked text={t.markedSubject} />{:else}{t.subject || '(sin asunto)'}{/if}</span>
             <time>{relTime(t.lastDate)}</time>
-            <span class="s2">{who(t)} · {t.snippet}</span>
+            <span class="s2">{who(t)} · {#if t.excerpt}<Marked text={t.excerpt} />{:else}{t.snippet}{/if}</span>
           </button>
         {/each}
         <button class="all" onmousedown={(e) => e.preventDefault()} onclick={() => showAll()}>Ver todos los resultados <kbd>Intro</kbd></button>
@@ -218,5 +248,30 @@
   }
   .msg.bad {
     color: var(--bad);
+  }
+  .msg.small {
+    font-size: 12.5px;
+    padding-top: 6px;
+  }
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 2px;
+  }
+  .filter {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    text-align: left;
+    padding: 6px 9px;
+    color: var(--mut);
+    font-size: 12.5px;
+  }
+  .filter:hover {
+    background: var(--acc-soft);
+  }
+  code {
+    font: 600 12.5px var(--ui);
+    color: var(--ink);
   }
 </style>

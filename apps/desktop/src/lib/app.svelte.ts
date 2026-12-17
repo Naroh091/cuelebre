@@ -2,7 +2,7 @@
 // La interfaz no guarda datos por su cuenta: pinta lo que devuelve el núcleo, aplica cada acción al momento
 // (optimista) y recarga cuando llega el aviso de sincronización.
 import { SvelteSet } from 'svelte/reactivity';
-import { api, errorText, type Account, type Address, type Attachment, type Backend, type Folder, type FolderRole, type Message, type SavedDraft, type SyncStatus, type Thread } from './api';
+import { api, errorText, type FoundEvent, type Account, type Address, type Attachment, type Backend, type Folder, type FolderRole, type Message, type SavedDraft, type SyncStatus, type Thread } from './api';
 import { folderName, sortFolders } from './format';
 import { settings } from './settings.svelte';
 import { ui } from './ui.svelte';
@@ -39,6 +39,8 @@ class AppState {
   loading = $state(false);
   loadingMore = $state(false);
   listError = $state<string | null>(null);
+  /** Búsqueda en los servidores: cuántas cuentas faltan por responder y en cuáles ha fallado. `null` si no se está en unos resultados. */
+  serverSearch = $state<{ left: number; errors: string[] } | null>(null);
   /** Fila con el cursor del teclado y conversación abierta en la lectura (claves de `threadKey`). */
   cursorKey = $state<string | null>(null);
   openKey = $state<string | null>(null);
@@ -70,6 +72,7 @@ class AppState {
   #api!: Backend;
   #sources: Source[] = [];
   #listToken = 0;
+  #serverToken = 0;
   #openToken = 0;
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   /** Lo que se puede deshacer, de lo más antiguo a lo más reciente. */
@@ -110,11 +113,13 @@ class AppState {
   async start(): Promise<() => void> {
     let offSynced = () => {};
     let offStatus = () => {};
+    let offFound = () => {};
     try {
       this.#api = await api();
       offSynced = await this.#api.onSynced((e) => {
         if (e.added || e.removed || e.flagsUpdated) void this.refresh(e.accountId);
       });
+      offFound = await this.#api.onFound((e) => this.#onFound(e));
       offStatus = await this.#api.onSyncStatus((s) => {
         this.status[s.accountId] = s;
         // Un aviso con progreso significa que ya hay algo nuevo guardado que enseñar.
@@ -130,6 +135,7 @@ class AppState {
     return () => {
       offSynced();
       offStatus();
+      offFound();
       clearTimeout(this.#toastTimer);
     };
   }
@@ -268,6 +274,7 @@ class AppState {
   // ---------- Lista ----------
 
   go(view: View): Promise<void> {
+    this.#leaveSearch();
     this.view = view;
     this.closeThread();
     this.cursorKey = null;
@@ -303,6 +310,7 @@ class AppState {
         next = await this.search(v.query, PAGE);
         if (token !== this.#listToken) return;
         this.#sources = [];
+        if (!keep) this.#askServers(v.query);
       } else {
         const sources = this.#makeSources();
         const prev = keep ? this.#sources : [];
@@ -354,10 +362,41 @@ class AppState {
     }
   }
 
+  /** Cuentas en las que se busca: la que se está mirando o, en la bandeja unificada y en los resultados, todas. */
+  #searched(): string[] {
+    const v = this.view;
+    return v.kind === 'folder' && v.accountId !== null ? [v.accountId] : this.accounts.map((a) => a.id);
+  }
+
+  /** Pide a los servidores lo que cumpla la consulta y no esté guardado. Lo que traigan aparece en la lista. */
+  #askServers(query: string) {
+    const token = ++this.#serverToken;
+    const ids = this.#searched();
+    this.serverSearch = { left: ids.length, errors: [] };
+    this.#api.searchServer(ids, query, token).catch(() => {
+      if (token === this.#serverToken) this.serverSearch = null;
+    });
+  }
+
+  #onFound(e: FoundEvent) {
+    const s = this.serverSearch;
+    if (e.token !== this.#serverToken || !s || this.view.kind !== 'search') return;
+    if (e.added) void this.loadList(true);
+    if (e.error) s.errors.push(this.account(e.accountId)?.email ?? e.accountId);
+    if (e.done) s.left = Math.max(0, s.left - 1);
+  }
+
+  /** Deja de buscar en los servidores al salir de los resultados. */
+  #leaveSearch() {
+    if (!this.serverSearch) return;
+    this.#serverToken++;
+    this.serverSearch = null;
+    void this.#api.cancelSearch().catch(() => {});
+  }
+
   /** Busca en la cuenta que se está mirando o, en la bandeja unificada, en todas. */
   async search(query: string, limit: number): Promise<Thread[]> {
-    const v = this.view;
-    const ids = v.kind === 'folder' && v.accountId !== null ? [v.accountId] : this.accounts.map((a) => a.id);
+    const ids = this.#searched();
     const pages = await Promise.all(ids.map((id) => this.#api.searchThreads(id, query, limit)));
     return pages.flat().sort(byDate).slice(0, limit);
   }

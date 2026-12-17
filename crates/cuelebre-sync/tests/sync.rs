@@ -7,6 +7,7 @@
 
 use cuelebre_core::{FolderRole, Mark, Store, TaskKind, TaskState};
 use cuelebre_sync::imap::{Auth, ImapConfig, ImapError, ImapSession, Security};
+use cuelebre_sync::search::search_server;
 use cuelebre_sync::sync::{
     SyncOptions, WatchEvent, sync_account, sync_folder, sync_session, sync_session_with,
     watch_account, watch_account_woken,
@@ -996,4 +997,146 @@ async fn deleting_by_message_id_touches_nothing_else() {
         .unwrap();
     assert_eq!(imap.message_count("Drafts").unwrap(), 0);
     assert_eq!(imap.message_count("Trash").unwrap(), 0);
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn searching_the_server_brings_what_was_not_downloaded() {
+    let user = unique_user("buscar");
+    let seeded = seed(&user) as u32;
+    let mut other = Imap::login(&user).unwrap();
+    other
+        .append(
+            "Trash",
+            "",
+            None,
+            b"Subject: Informe tirado\r\nMessage-ID: <tirado@x>\r\n\r\ninforme\r\n",
+        )
+        .unwrap();
+    for n in 0..2 {
+        let filler = format!("Subject: otro {n}\r\nMessage-ID: <otro{n}@x>\r\n\r\nnada\r\n");
+        other.append("Trash", "", None, filler.as_bytes()).unwrap();
+    }
+    let mut store = store_for(&user);
+    let mut session = ImapSession::connect(&config(&user, Security::Tls))
+        .await
+        .unwrap();
+    let options = SyncOptions {
+        max_messages_per_folder: Some(2),
+        ..SyncOptions::default()
+    };
+    sync_session_with(&mut session, &mut store, &user, options)
+        .await
+        .unwrap();
+    let inbox = store.folder_by_path(&user, "INBOX").unwrap().unwrap();
+    assert_eq!(store.uids(inbox.id).unwrap(), [seeded - 1, seeded]);
+    let subjects = |store: &Store, query: &str| -> Vec<String> {
+        store
+            .search_threads(&user, query, 10)
+            .unwrap()
+            .into_iter()
+            .map(|found| found.thread.subject)
+            .collect()
+    };
+    let today = store.today().unwrap();
+    let parse = |query: &str| cuelebre_core::query::parse(query, today).unwrap().unwrap();
+
+    // Lo antiguo no está guardado; el servidor lo encuentra y se descarga.
+    assert!(subjects(&store, "informe").is_empty());
+    let mut told = Vec::new();
+    let added = search_server(
+        &mut session,
+        &mut store,
+        &user,
+        &parse("informe"),
+        &mut |n| told.push(n),
+    )
+    .await
+    .unwrap();
+    assert_eq!((added, &told[..]), (1, &[1][..]));
+    assert_eq!(subjects(&store, "informe"), ["Informe trimestral"]);
+    assert_eq!(subjects(&store, "has:attachment informe").len(), 1);
+
+    // Repetir la búsqueda no descarga nada dos veces.
+    let again = search_server(
+        &mut session,
+        &mut store,
+        &user,
+        &parse("informe"),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(again, 0);
+
+    // La papelera, solo si se pide. Tildes y plurales, como en local.
+    let added = search_server(
+        &mut session,
+        &mut store,
+        &user,
+        &parse("in:trash informes"),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(added, 1);
+    assert_eq!(subjects(&store, "in:trash informe"), ["Informe tirado"]);
+    let added = search_server(
+        &mut session,
+        &mut store,
+        &user,
+        &parse("(asunto:presentación de:\"x\\ y\") OR otoño"),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(added, 1);
+    assert_eq!(subjects(&store, "presentaciones").len(), 1);
+    // Lo que el servidor no sabe buscar no es un error.
+    let added = search_server(
+        &mut session,
+        &mut store,
+        &user,
+        &parse("has:attachment"),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(added, 0);
+
+    // Al llegar correo, lo encontrado sigue ahí aunque la ventana se mueva…
+    other
+        .append(
+            "INBOX",
+            "",
+            None,
+            b"Subject: recien llegado\r\nMessage-ID: <nuevo-b@x>\r\n\r\nhola\r\n",
+        )
+        .unwrap();
+    sync_session_with(&mut session, &mut store, &user, options)
+        .await
+        .unwrap();
+    let uids = store.uids(inbox.id).unwrap();
+    assert!(
+        [2, 3, seeded, seeded + 1]
+            .iter()
+            .all(|uid| uids.contains(uid)),
+        "{uids:?}"
+    );
+    assert!(!uids.contains(&1));
+    assert_eq!(subjects(&store, "informe"), ["Informe trimestral"]);
+
+    // …y si se borra o se marca en el servidor, aquí también.
+    other.command("SELECT INBOX").unwrap();
+    other.command("UID STORE 2 +FLAGS (\\Flagged)").unwrap();
+    other.command("UID STORE 3 +FLAGS (\\Deleted)").unwrap();
+    other.command("EXPUNGE").unwrap();
+    sync_session_with(&mut session, &mut store, &user, options)
+        .await
+        .unwrap();
+    session.logout().await.unwrap();
+    let uids = store.uids(inbox.id).unwrap();
+    assert!(uids.contains(&2) && !uids.contains(&3), "{uids:?}");
+    assert!(subjects(&store, "informe").is_empty());
+    assert_eq!(subjects(&store, "is:starred").len(), 1);
 }

@@ -8,6 +8,9 @@
   let list = $state<HTMLDivElement>();
   const showAccount = $derived(app.accounts.length > 1 && (app.view.kind === 'search' || app.view.accountId === null));
   const count = $derived(app.threads.length);
+  /** Los servidores siguen buscando lo que no está en este equipo. */
+  const asking = $derived((app.serverSearch?.left ?? 0) > 0);
+  const failed = $derived(app.serverSearch?.errors ?? []);
   /** Alguna de las cuentas que se están mirando sigue trayendo correo. */
   const arriving = $derived.by(() => {
     const v = app.view;
@@ -50,9 +53,13 @@
       </div>
     {:else if !count && !app.shownDrafts.length}
       <div class="empty">
-        {#if app.view.kind === 'search'}
+        {#if app.view.kind === 'search' && asking}
+          <p role="status"><b>En este equipo no hay nada que coincida.</b></p>
+          <p><Icon name="sync" size={13} spin /> Buscando en el servidor…</p>
+        {:else if app.view.kind === 'search'}
           <p><b>Nada coincide con tu búsqueda.</b></p>
           <p>Prueba con otras palabras o con el nombre de quien te escribió.</p>
+          {#if failed.length}<p>No se ha podido buscar en el servidor de {failed.join(', ')}.</p>{/if}
         {:else if arriving}
           <p role="status"><b>Estamos trayendo tu correo.</b></p>
           <p>Los mensajes de esta carpeta aparecerán aquí según lleguen.</p>
@@ -66,7 +73,11 @@
       {#each app.threads as t (threadKey(t))}
         <ThreadRow thread={t} open={threadKey(t) === app.openKey} cursor={threadKey(t) === app.cursorKey} {showAccount} />
       {/each}
-      {#if app.loadingMore}
+      {#if asking}
+        <p class="more" role="status"><Icon name="sync" size={13} spin /> Buscando también en el servidor…</p>
+      {:else if failed.length}
+        <p class="more">No se ha podido buscar en el servidor de {failed.join(', ')}: solo ves lo guardado en este equipo.</p>
+      {:else if app.loadingMore}
         <p class="more" role="status"><Icon name="sync" size={13} spin /> Cargando más…</p>
       {:else if !app.hasMore && count > 12}
         <p class="more">No hay más conversaciones.</p>

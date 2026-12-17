@@ -5,6 +5,7 @@
 // ?enviofalla=1 (enviar rechaza), ?envioaviso=1 (enviar resuelve con un aviso), ?guardarfalla=1 (no se pueden guardar
 // borradores), ?adjuntarfalla=1 (no se pueden añadir ficheros), ?sinsubir=1 (los borradores no llegan al servidor).
 import type {
+  FoundEvent,
   Account,
   Address,
   Attachment,
@@ -387,6 +388,7 @@ export function mockBackend(): Backend {
   const sentHandlers = new Set<(e: SentEvent) => void>();
   const waiting = new Map<number, ReturnType<typeof setTimeout>>();
   let requested = false;
+  const foundHandlers = new Set<(e: FoundEvent) => void>();
   let autostart = false;
   let saved: Record<string, unknown> = JSON.parse(sessionStorage.getItem('cuelebre.ajustes') ?? '{}') as Record<string, unknown>;
   const copyOf = (draftId: number) => msgs.find((m) => m.draftId === draftId);
@@ -459,13 +461,56 @@ export function mockBackend(): Backend {
     },
     async searchThreads(accountId, query, limit) {
       await wait(90);
-      const words = norm(query).split(/\s+/).filter(Boolean);
-      if (!words.length) return [];
-      const hit = (m: Stored) => {
-        const hay = norm([m.subject, m.text ?? '', ...[...m.from, ...m.to].map((a) => `${a.name ?? ''} ${a.email}`)].join(' '));
-        return words.every((w) => hay.includes(w));
+      // Versión corta del lenguaje del núcleo: palabras, exclusiones y los filtros más usados.
+      const tests: ((m: Stored) => boolean)[] = [];
+      const words: string[] = [];
+      const people = (list: Address[]) => norm(list.map((a) => `${a.name ?? ''} ${a.email}`).join(' '));
+      for (const raw of norm(query).split(/\s+/).filter(Boolean)) {
+        const not = raw.startsWith('-') && raw.length > 1;
+        const [name, value] = /^-?(\w+):(.*)$/.exec(raw)?.slice(1) ?? ['', raw.replace(/^-/, '')];
+        if (name && !value) continue;
+        let test: (m: Stored) => boolean;
+        if (name === 'de' || name === 'from') test = (m) => people(m.from).includes(value!);
+        else if (name === 'para' || name === 'to') test = (m) => people([...m.to, ...m.cc]).includes(value!);
+        else if (name === 'asunto' || name === 'subject') test = (m) => norm(m.subject).includes(value!);
+        else if (name === 'es' || name === 'is') test = (m) => (value === 'destacado' || value === 'starred' ? m.flags.flagged : !m.flags.seen);
+        else if (name === 'tiene' || name === 'has') test = (m) => m.attachments.length > 0;
+        else if (name === 'antes' || name === 'before' || name === 'desde' || name === 'since' || name === 'after') {
+          if (!/^(\d{4}(-\d\d){0,2}|hoy|ayer|\d+[dsma])$/.test(value!)) throw `no se entiende la fecha «${value}»; prueba con 2026-01-31, ayer o 7d`;
+          continue;
+        } else {
+          const stem = value!.replace(/(?<=[aeiou])s$|(?<=[^aeiou])es$/, '');
+          if (!not) words.push(stem);
+          test = (m) => norm([m.subject, m.text ?? '', people([...m.from, ...m.to])].join(' ')).includes(stem);
+        }
+        tests.push(not ? (m) => !test(m) : test);
+      }
+      if (!tests.length) return [];
+      const hidden = new Set(folderDefs.filter((f) => f.role === 'trash' || f.role === 'junk').map((f) => f.id));
+      const hit = (m: Stored) => !hidden.has(m.folderId) && tests.every((t) => t(m));
+      // Lo encontrado se marca como hace el núcleo, entre los caracteres 2 y 3.
+      const mark = (text: string) => {
+        if (!words.length) return undefined;
+        const plain = norm(text);
+        let out = '';
+        let from = 0;
+        for (const at of [...plain.matchAll(new RegExp(`(?<![a-z0-9])(${words.map((w) => w.replace(/[^a-z0-9@.]/g, '')).filter(Boolean).join('|') || '\\b\\B'})[a-z0-9]*`, 'g'))]) {
+          out += `${text.slice(from, at.index)}\u0002${text.slice(at.index, at.index + at[0].length)}\u0003`;
+          from = at.index + at[0].length;
+        }
+        return from ? out + text.slice(from) : undefined;
       };
-      return structuredClone(threads(accountId, hit).slice(0, limit));
+      return structuredClone(
+        threads(accountId, hit)
+          .slice(0, limit)
+          .map((t) => {
+            const m = msgs.filter((x) => x.threadId === t.id && hit(x)).sort((a, b) => (b.date ?? 0) - (a.date ?? 0))[0];
+            const body = (m?.text ?? '').replace(/\s+/g, ' ');
+            const at = words.length ? Math.max(0, norm(body).search(new RegExp(words.join('|'))) - 40) : 0;
+            const piece = `${at ? '…' : ''}${body.slice(at, at + 160)}`;
+            return { ...t, markedSubject: mark(m?.subject ?? ''), excerpt: mark(piece) };
+          }),
+      );
     },
     async setMark(accountId, folderId, uids, mark, value) {
       await wait(40);
@@ -712,6 +757,21 @@ export function mockBackend(): Backend {
     async changeSystem(change) {
       await wait(100);
       if (typeof change === 'object') autostart = change.autostart;
+    },
+    async searchServer(accountIds, _query, token) {
+      // El «servidor» tarda un poco y no trae nada que no esté ya aquí.
+      const slow = params.has('servidorlento') ? 60_000 : 900;
+      accountIds.forEach((accountId, i) =>
+        setTimeout(() => {
+          const error = params.has('servidorfalla') && i === 0 ? 'no se ha podido conectar' : null;
+          for (const h of foundHandlers) h({ token, accountId, added: 0, done: true, error });
+        }, slow + i * 300),
+      );
+    },
+    async cancelSearch() {},
+    async onFound(handler) {
+      foundHandlers.add(handler);
+      return () => foundHandlers.delete(handler);
     },
     async onSent(handler) {
       sentHandlers.add(handler);

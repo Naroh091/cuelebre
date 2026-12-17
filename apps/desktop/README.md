@@ -27,6 +27,9 @@ datos: una cuenta añadida con `cuelebre login` aparece en la aplicación.
 `npm run dev` a solas abre la interfaz en un navegador con datos de ejemplo,
 sin backend.
 
+La caja de búsqueda admite filtros como `de:bea es:noleido`:
+[docs/busqueda.md](../../docs/busqueda.md).
+
 ## Instalar una copia
 
 Los avisos de correo nuevo, el arranque con el equipo y los enlaces `mailto:`

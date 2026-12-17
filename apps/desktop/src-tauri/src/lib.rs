@@ -13,6 +13,7 @@ mod drafts;
 mod menu;
 mod notify;
 mod outbox;
+mod search;
 mod sync;
 mod system;
 
@@ -33,6 +34,8 @@ pub struct AppState {
     /// Lo que se ha pedido desde fuera de la ventana y aún no se ha atendido.
     requests: Mutex<Vec<system::Request>>,
     db_path: PathBuf,
+    /// Búsquedas en marcha en los servidores.
+    searches: Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>,
     /// Turno para descargar adjuntos.
     downloads: tokio::sync::Mutex<()>,
 }
@@ -152,6 +155,7 @@ pub fn run() {
                 status,
                 outbox: outbox::Outbox::default(),
                 requests: Mutex::default(),
+                searches: Mutex::default(),
                 db_path: path,
                 downloads: tokio::sync::Mutex::new(()),
             });
@@ -178,6 +182,8 @@ pub fn run() {
             commands::list_threads,
             commands::get_thread,
             commands::search_threads,
+            search::search_server,
+            search::cancel_search,
             commands::set_mark,
             commands::trash_messages,
             commands::move_messages,

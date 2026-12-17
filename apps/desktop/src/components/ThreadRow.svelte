@@ -6,6 +6,7 @@
   import { accountColor, addrName, initials, relTime, shortName } from '../lib/format';
   import { swipe } from '../lib/swipe';
   import Icon from './Icon.svelte';
+  import Marked from './Marked.svelte';
 
   let { thread: t, open, cursor, showAccount }: { thread: Thread; open: boolean; cursor: boolean; showAccount: boolean } = $props();
 
@@ -63,9 +64,9 @@
       {#if t.messageCount > 1}<span class="cnt" title={`${t.messageCount} mensajes en el hilo`}>{t.messageCount}</span>{/if}
       <time>{relTime(t.lastDate)}</time>
     </div>
-    <div class="subj">{t.subject || '(sin asunto)'}</div>
+    <div class="subj">{#if t.markedSubject}<Marked text={t.markedSubject} />{:else}{t.subject || '(sin asunto)'}{/if}</div>
     <div class="r3">
-      <span class="snip">{t.snippet}</span>
+      <span class="snip">{#if t.excerpt}<Marked text={t.excerpt} />{:else}{t.snippet}{/if}</span>
       <span class="marks">
         {#if t.attachmentCount > 0}<span title="Con adjunto"><Icon name="clip" size={13} /></span>{/if}
         {#if showAccount && account}<i class="acc-dot" style:--dot={accountColor(app.accountIndex(t.accountId))} title={`Cuenta ${account.email}`}></i>{/if}

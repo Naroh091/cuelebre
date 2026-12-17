@@ -27,6 +27,9 @@ const RETRY_MAX: Duration = Duration::from_secs(60);
 /// Mensajes que se piden al servidor en cada orden FETCH de cuerpos.
 const BODY_BATCH: usize = 25;
 
+/// Mensajes de los que se piden las marcas en cada orden.
+const FLAG_BATCH: usize = 500;
+
 /// Errores de sincronización.
 #[derive(Debug, thiserror::Error)]
 pub enum SyncError {
@@ -238,12 +241,12 @@ async fn sync_folder_reporting(
 
     // Estado remoto completo: UID y marcas de todos los mensajes.
     let mut remote: HashMap<u32, (MessageFlags, Option<u64>)> = HashMap::new();
+    let items = if condstore {
+        "(UID FLAGS MODSEQ)"
+    } else {
+        "(UID FLAGS)"
+    };
     if wanted > 0 {
-        let items = if condstore {
-            "(UID FLAGS MODSEQ)"
-        } else {
-            "(UID FLAGS)"
-        };
         // Con límite se piden solo los últimos por número de secuencia.
         let first = mailbox.exists - wanted + 1;
         let mut stream = session.session.fetch(format!("{first}:*"), items).await?;
@@ -254,11 +257,26 @@ async fn sync_folder_reporting(
         }
     }
 
+    // Lo que trajo una búsqueda puede quedar fuera de esa ventana: se
+    // comprueba aparte para no darlo por borrado.
+    let local_uids = store.uids(folder.id)?;
+    if wanted < mailbox.exists {
+        let mut outside = store.kept_uids(folder.id)?;
+        outside.retain(|uid| !remote.contains_key(uid));
+        for batch in outside.chunks(FLAG_BATCH) {
+            let mut stream = session.session.uid_fetch(uid_set(batch), items).await?;
+            while let Some(fetch) = stream.try_next().await? {
+                if let Some(uid) = fetch.uid {
+                    remote.insert(uid, (flags_of(fetch.flags()), fetch.modseq));
+                }
+            }
+        }
+    }
+
     // Lo que el usuario ha cambiado y el servidor aún no sabe se respeta.
     let protected = store.protected_uids(folder.id)?;
 
     // Borrados: lo que está guardado y ya no existe en el servidor.
-    let local_uids = store.uids(folder.id)?;
     let gone: Vec<u32> = local_uids
         .iter()
         .copied()
@@ -291,35 +309,8 @@ async fn sync_folder_reporting(
         .collect();
     new_uids.sort_unstable();
     for batch in new_uids.rchunks(BODY_BATCH) {
-        let mut stream = session
-            .session
-            .uid_fetch(
-                uid_set(batch),
-                "(UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[])",
-            )
-            .await?;
-        let mut fetched = Vec::with_capacity(batch.len());
-        while let Some(fetch) = stream.try_next().await? {
-            fetched.push(fetch);
-        }
-        drop(stream);
-        for fetch in fetched {
-            let (Some(uid), Some(raw)) = (fetch.uid, fetch.body()) else {
-                continue;
-            };
-            let Some(parsed) = mime::parse(account_id, raw) else {
-                continue;
-            };
-            let state = RemoteState {
-                uid,
-                flags: flags_of(fetch.flags()),
-                size: u64::from(fetch.size.unwrap_or(raw.len() as u32)),
-                internal_date: fetch.internal_date().map(|date| date.timestamp()),
-                modseq: remote.get(&uid).and_then(|(_, modseq)| *modseq),
-            };
-            store.upsert_message(account_id, folder.id, &state, &parsed, true)?;
-            report.added += 1;
-        }
+        let modseqs = |uid: u32| remote.get(&uid).and_then(|(_, modseq)| *modseq);
+        report.added += download(session, store, account_id, folder.id, batch, modseqs).await?;
         on_batch(report.added, new_uids.len());
     }
 
@@ -330,6 +321,49 @@ async fn sync_folder_reporting(
         mailbox.highest_modseq,
     )?;
     Ok(report)
+}
+
+/// Descarga enteros unos mensajes de la carpeta seleccionada y los guarda.
+/// Devuelve cuántos.
+pub(crate) async fn download(
+    session: &mut ImapSession,
+    store: &mut Store,
+    account_id: &str,
+    folder_id: i64,
+    uids: &[u32],
+    modseq: impl Fn(u32) -> Option<u64>,
+) -> Result<usize> {
+    let mut stream = session
+        .session
+        .uid_fetch(
+            uid_set(uids),
+            "(UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[])",
+        )
+        .await?;
+    let mut fetched = Vec::with_capacity(uids.len());
+    while let Some(fetch) = stream.try_next().await? {
+        fetched.push(fetch);
+    }
+    drop(stream);
+    let mut added = 0;
+    for fetch in fetched {
+        let (Some(uid), Some(raw)) = (fetch.uid, fetch.body()) else {
+            continue;
+        };
+        let Some(parsed) = mime::parse(account_id, raw) else {
+            continue;
+        };
+        let state = RemoteState {
+            uid,
+            flags: flags_of(fetch.flags()),
+            size: u64::from(fetch.size.unwrap_or(raw.len() as u32)),
+            internal_date: fetch.internal_date().map(|date| date.timestamp()),
+            modseq: modseq(uid),
+        };
+        store.upsert_message(account_id, folder_id, &state, &parsed, true)?;
+        added += 1;
+    }
+    Ok(added)
 }
 
 /// Sincroniza todas las carpetas seleccionables de una cuenta sobre una sesión abierta.

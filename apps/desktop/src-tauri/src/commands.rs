@@ -84,6 +84,12 @@ pub struct ThreadView {
     flagged_count: u32,
     attachment_count: u32,
     participants: Vec<Address>,
+    /// En una búsqueda, el asunto y un trozo del texto con lo encontrado
+    /// entre los caracteres 2 y 3.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    marked_subject: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    excerpt: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -174,6 +180,8 @@ fn thread_views(
                 unread_count: thread.unread_count,
                 flagged_count: thread.flagged_count,
                 attachment_count: thread.attachment_count,
+                marked_subject: None,
+                excerpt: None,
             })
         })
         .collect()
@@ -277,8 +285,17 @@ pub fn search_threads(
     limit: u32,
 ) -> CommandResult<Vec<ThreadView>> {
     with_store(&state, |store| {
-        let threads = store.search_threads(&account_id, &query, limit.min(200))?;
-        thread_views(store, &account_id, threads)
+        let found = store.search_threads(&account_id, &query, limit.min(200))?;
+        let (threads, marks): (Vec<_>, Vec<_>) = found
+            .into_iter()
+            .map(|found| (found.thread, (found.subject, found.excerpt)))
+            .unzip();
+        let mut views = thread_views(store, &account_id, threads)?;
+        for (view, (subject, excerpt)) in views.iter_mut().zip(marks) {
+            view.marked_subject = subject;
+            view.excerpt = excerpt;
+        }
+        Ok(views)
     })
 }
 

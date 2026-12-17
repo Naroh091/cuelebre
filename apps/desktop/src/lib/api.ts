@@ -37,6 +37,9 @@ export type Thread = {
   flaggedCount: number;
   attachmentCount: number;
   participants: Address[];
+  /** En una búsqueda: el asunto y un trozo del texto con lo encontrado entre los caracteres 2 y 3. */
+  markedSubject?: string;
+  excerpt?: string;
 };
 /**
  * `index` identifica la parte dentro del mensaje; `inline`, si la enseña el propio texto, que la llama `cid:` más `contentId`;
@@ -88,6 +91,9 @@ export type SavedDraft = Omit<DraftInput, 'replyToMessageId'> & { id: number; fi
 export type SentEvent = { draftId: number; accountId: string; error: string | null; warning: string | null };
 export type SyncedEvent = { accountId: string; added: number; removed: number; flagsUpdated: number };
 
+/** El servidor de una cuenta ha traído resultados (`added`) o ha terminado de buscar (`done`). */
+export type FoundEvent = { token: number; accountId: string; added: number; done: boolean; error: string | null };
+
 /** Algo pedido desde fuera de la ventana: un enlace de correo, un aviso, el icono del sistema. */
 export type AppRequest =
   | { kind: 'compose'; to: Address[]; cc: Address[]; bcc: Address[]; subject: string; text: string }
@@ -105,6 +111,10 @@ export interface Backend {
   /** Mensajes del más antiguo al más reciente. `folderId` es la carpeta que se está mirando (nulo en «todas»). */
   getThread(threadId: number, folderId: number | null): Promise<Message[]>;
   searchThreads(accountId: string, query: string, limit: number): Promise<Thread[]>;
+  /** Busca también en los servidores y guarda lo que falte. Avisa con `onFound`; deja de atender la búsqueda anterior. */
+  searchServer(accountIds: string[], query: string, token: number): Promise<void>;
+  cancelSearch(): Promise<void>;
+  onFound(handler: (e: FoundEvent) => void): Promise<() => void>;
   setMark(accountId: string, folderId: number, uids: number[], mark: Mark, value: boolean): Promise<void>;
   /** Devuelve el identificador de la orden, para deshacerla. Un borrado definitivo sale enseguida y no tiene vuelta atrás. */
   trashMessages(accountId: string, folderId: number, uids: number[]): Promise<number>;
@@ -178,6 +188,9 @@ async function tauriBackend(): Promise<Backend> {
       invoke<Thread[]>('list_threads', { accountId, folderId, limit, offset }),
     getThread: (threadId, folderId) => invoke<Message[]>('get_thread', { threadId, folderId }),
     searchThreads: (accountId, query, limit) => invoke<Thread[]>('search_threads', { accountId, query, limit }),
+    searchServer: (accountIds, query, token) => invoke<void>('search_server', { accountIds, query, token }),
+    cancelSearch: () => invoke<void>('cancel_search'),
+    onFound: (handler) => listen<FoundEvent>('cuelebre://found', (e) => handler(e.payload)),
     setMark: (accountId, folderId, uids, mark, value) =>
       invoke<void>('set_mark', { accountId, folderId, uids, mark, value }),
     trashMessages: (accountId, folderId, uids) => invoke<number>('trash_messages', { accountId, folderId, uids }),

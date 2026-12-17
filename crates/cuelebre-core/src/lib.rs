@@ -6,13 +6,14 @@ mod correspondent;
 pub mod draft;
 pub mod mime;
 pub mod model;
+pub mod query;
 mod snapshot;
 pub mod store;
 pub mod task;
 
 pub use draft::{Draft, DraftAttachment, DraftContent, DraftMode, NewAttachment, RemoteDraft};
 pub use model::{Address, FolderRole, MessageFlags};
-pub use store::{Account, Arrival, Store, StoreError};
+pub use store::{Account, Arrival, Found, Store, StoreError};
 pub use task::{Mark, Task, TaskKind, TaskState};
 
 /// Versión del núcleo.

@@ -663,7 +663,7 @@ mod tests {
                 .search_threads(ACCOUNT, "adjunto", 10)
                 .unwrap()
                 .first()
-                .map(|thread| thread.id);
+                .map(|found| found.thread.id);
             let messages = thread.map(|id| store.thread_details(id, None).unwrap());
             (messages, store.messages(inbox, 10, 0).unwrap())
         };
