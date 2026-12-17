@@ -60,7 +60,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask mail reset
-      - run: cargo test --workspace -- --ignored
+      # Fuera quedan la medida de tiempos, que en una máquina compartida y sin
+      # optimizar no dice nada, y la prueba que pregunta a un servicio ajeno.
+      - run: cargo test --workspace -- --ignored --skip big_mailboxes --skip the_public_directory
       - if: failure()
         run: docker compose --file dev/mail/docker-compose.yml logs
 
