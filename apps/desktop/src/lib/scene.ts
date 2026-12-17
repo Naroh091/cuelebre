@@ -83,9 +83,9 @@ const SUN: Record<string, { am: [number, number]; pm: [number, number] }> = {
 };
 const STARS: [number, number, number][] = [[310, 18, 1.1], [352, 44, 0.8], [398, 12, 1], [436, 58, 0.8], [520, 16, 1.2], [548, 40, 0.8], [590, 64, 0.9], [622, 22, 1], [668, 52, 0.8], [704, 14, 1.1], [742, 66, 0.9], [776, 36, 1], [330, 70, 0.7], [486, 72, 0.7], [640, 84, 0.6]];
 
-/** Paradas del resplandor [radio, alfa] (las mismas que en scene.css). Dentro de los paneles se pinta con un factor y un tope. */
+/** Paradas del resplandor [radio, alfa] (las mismas que en scene.css; la segunda, la de «muy amplia», no llega a apagarse). Dentro de los paneles se pinta con un factor y un tope. */
 const AU1: [number, number][] = [[0, 0.92], [0.2, 0.66], [0.42, 0.4], [0.64, 0.18], [0.84, 0.06], [1, 0]];
-const AU2: [number, number][] = [[0, 0.74], [0.18, 0.52], [0.38, 0.32], [0.58, 0.16], [0.78, 0.06], [0.92, 0.015], [1, 0]];
+const AU2: [number, number][] = [[0, 0.74], [0.18, 0.52], [0.38, 0.36], [0.6, 0.28], [1, 0.22]];
 const VEIL_FACTOR = 0.9;
 const VEIL_CAP = 0.3;
 
@@ -135,27 +135,39 @@ export function veil(pa: number): string {
     `radial-gradient(ellipse ${geo},${stops
       .map(([q, al]) => `color-mix(in srgb,var(${c}) ${(Math.min(VEIL_CAP, al * op * VEIL_FACTOR) * 100).toFixed(1)}%,transparent) ${q * 100}%`)
       .join(',')})`;
-  return g('--a1', AU1, '48vw 36vh at 97% 0') + ',' + g('--a2', AU2, '190vw 185vh at 100% 0');
+  return g('--a1', AU1, '48vw 36vh at 97% 0') + ',' + g('--a2', AU2, '142vw 142vh at 100% 0');
 }
 
+/** Copias del paisaje a la izquierda del dibujo: con seis, la escena llega a unos 4000 px de ancho. */
+const TILES = 6;
+
 function sceneSVG(k: SceneKey, uid: string, thumb: boolean): string {
-  const sky = `<defs><linearGradient id="sky${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sa"/><stop offset=".72" class="sb"/></linearGradient></defs><rect width="800" height="150" fill="url(#sky${uid})"/><g class="stars">${STARS.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g><circle class="sun g" r="31"/><circle class="sun" r="16"/><path class="moon" d="M0-14a14 14 0 1010 24A11 11 0 010-14z"/>`;
+  const air = `<rect width="800" height="150" fill="url(#sky${uid})"/><g class="stars">${STARS.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g>`;
+  const sky = `<defs><linearGradient id="sky${uid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sa"/><stop offset=".72" class="sb"/></linearGradient></defs>${air}<circle class="sun g" r="31"/><circle class="sun" r="16"/><path class="moon" d="M0-14a14 14 0 1010 24A11 11 0 010-14z"/>`;
   const fog = '<path class="fogb" d="M0 112c110-12 230 8 400-2s290-10 400 2v24c-130-10-270 6-400 0s-280-8-400 0z"/>';
   let b = '';
+  // Lo que se repite hacia la izquierda cuando la escena ocupa más que el dibujo; sin cuélebre, faro ni hórreo.
+  let far = '';
   if (k === 'cuelebre') {
     const sp = 'M300 150C316 86 372 70 404 104S470 150 512 100S590 52 626 96S700 136 744 92S790 70 820 84';
-    b = `<path class="f2" d="M0 150V96l60-22 50 18 70-44 60 40 50-20 70 34 60-48 54 36 66-30 60 26 70-40 60 30 70-22v96z"/>
+    const hills = `<path class="f2" d="M0 150V96l60-22 50 18 70-44 60 40 50-20 70 34 60-48 54 36 66-30 60 26 70-40 60 30 70-22v96z"/>`;
+    const near = `<path class="f3" d="M0 150v-30c40 0 90-10 140 0s110 10 170-4 100-14 150 0 90 16 150 6 120-6 190-6v34z"/>`;
+    const front = `${fog}<path class="f4" d="M0 150v-10c80 0 160 6 260 2s160-18 270-12 170 14 270 4v16z"/>`;
+    far = hills + near + front;
+    b = `${hills}
 <path class="k5" stroke-width="15" d="${sp}"/><path class="k1" stroke-width="2.6" stroke-dasharray="1.5 9" d="${sp}" opacity=".85"/>
-<path class="f3" d="M0 150v-30c40-14 90-10 140 0s110 10 170-4 100-14 150 0 90 16 150 6 120-22 190-6v34z"/>
+${near}
 <path class="lit" d="M236 120h2.5v2.5h-2.5zM243 123h2.5v2.5h-2.5zM250 121h2v2h-2zM588 120h2.5v2.5h-2.5zM596 123h2.5v2.5h-2.5zM603 121h2v2h-2z"/>
-<path class="shd" d="M404 128l-96 22h60l70-20zM626 122l-104 28h64l74-24z"/>${fog}
-<path class="f4" d="M0 150v-10c80-12 160 6 260 2s160-18 270-12 170 14 270 4v16z"/>`;
+<path class="shd" d="M404 128l-96 22h60l70-20zM626 122l-104 28h64l74-24z"/>${front}`;
   } else if (k === 'costa') {
-    b = `<rect class="f2" y="78" width="800" height="72"/>
+    const sea = '<rect class="f2" y="78" width="800" height="72"/>';
+    const foam = '<path class="k1" stroke-width="1.6" d="M296 98h40M372 108h58M250 120h50M478 94h30M508 116h70M392 132h46M586 102h34M318 142h60M560 138h40" opacity=".7"/>';
+    far = sea + foam + fog;
+    b = `${sea}
 <g class="glit"><path d="M-14 85h28M-9 92h18M-4 99h8M-11 107h22M-5 116h10M-8 126h16"/></g>
 <path class="f3" d="M800 54c-40 2-70 0-96 6-20 5-26 14-44 16l-24 2h164z"/>
 <path class="f3" d="M684 61l1.8-17h5.4l1.8 17zM685.5 41h6v3h-6z"/><path class="beam" d="M686 42.5L548 28v26z"/><path class="lit" d="M686 37h5v4h-5z"/>
-<path class="k1" stroke-width="1.6" d="M296 98h40M372 108h58M250 120h50M478 94h30M508 116h70M392 132h46M586 102h34M318 142h60M560 138h40" opacity=".7"/>${fog}
+${foam}${fog}
 <path class="f4" d="M548 98c2-13 6-21 12-21s8 6 10 11 6 6 8 10z"/>
 <path class="f4" d="M800 30c-30 0-58 2-76 10-14 6-10 22-18 34s-22 14-28 28-4 30-16 48v112h138z"/>
 <path class="k5" stroke-width="3.5" d="M800 30c-30 0-58 2-76 10"/>
@@ -172,9 +184,13 @@ function sceneSVG(k: SceneKey, uid: string, thumb: boolean): string {
       ([[300, 22], [486, 26], [668, 20]] as [number, number][]).map(([x, w]) => tr(x, w, 'f4') + `<path class="k4" stroke-width="5" d="M${x + w * 0.55} 84q10-34 44-58M${x + w * 0.4} 62q-8-26-34-44"/>`).join('') +
       '<path class="f4" d="M0 150v-7c200-6 560-6 800 0v7z"/>' +
       [[380, 40], [455, 72], [560, 30], [610, 96], [720, 58], [410, 108], [540, 118], [640, 24]].map(([x, y]) => `<ellipse class="f5" cx="${x}" cy="${y}" rx="3.4" ry="1.9" transform="rotate(-30 ${x} ${y})"/>`).join('');
+    far = b;
   } else if (k === 'horreo') {
-    b = `<path class="f2" d="M0 150V84c60-20 120-24 190-6s120 14 190-10 130-20 200 0 130 10 220-12v94z"/>
-<path class="f3" d="M0 150v-34c90-22 180-20 280-6s170-28 290-30 150 22 230 20v50z"/>
+    const back = `<path class="f2" d="M0 150V84c60 0 120-24 190-6s120 14 190-10 130-20 200 0 150-12 220-12v94z"/>
+<path class="f3" d="M0 150v-34c80 0 180-20 280-6s170-28 290-30 150 22 230 20v50z"/>`;
+    const front = `${fog}<path class="f4" d="M0 150v-12c120 0 260-4 380-6s240-22 420-10v28z"/>`;
+    far = back + front;
+    b = `${back}
 <path class="k1" stroke-width="2" stroke-dasharray="5 6" d="M556 88c-12 20-58 28-92 62" opacity=".6"/>
 <g transform="translate(18 0)"><path class="shd" d="M531 86h58l-118 34h-96zM636 92h6l-70 22h-30z"/>
 <path class="f4" d="M531 86l3-18h5l3 18zM577 86l3-18h5l3 18zM527 65h19v3.5h-19zM573 65h19v3.5h-19z"/>
@@ -183,8 +199,7 @@ function sceneSVG(k: SceneKey, uid: string, thumb: boolean): string {
 <path class="f4" d="M511 46l32-25h34l32 25z"/>
 <path class="f4" d="M602 88v-11h8v4h8v7z"/>
 <path class="f4" d="M637 94v-16a14 14 0 114 0v16z"/></g>
-<path class="f4" d="M690 102V87l14-10 14 10v15z"/><path class="lit" d="M700 89h7v7h-7z"/>${fog}
-<path class="f4" d="M0 150v-12c120-14 260-4 380-6s240-22 420-10v28z"/>`;
+<path class="f4" d="M690 102V87l14-10 14 10v15z"/><path class="lit" d="M700 89h7v7h-7z"/>${front}`;
   } else if (k === 'escamas') {
     let sc = '';
     for (let r = 9; r >= 0; r--) {
@@ -199,9 +214,15 @@ function sceneSVG(k: SceneKey, uid: string, thumb: boolean): string {
 <path class="k3" stroke-width="2" d="M130 150C270 132 318 30 440 36S602 102 690 44 772 10 800 6"/>
 <path class="k2" stroke-width="2" d="M60 150C240 116 306 8 440 12S604 76 690 18 774-14 800-18"/>
 <g clip-path="url(#cl${uid})">${sc}</g><path class="k5" stroke-width="4" d="${e}"/>`;
+    far = b;
   }
   const ground = k === 'costa' ? 'f2' : k === 'escamas' ? 'f3' : 'f4';
-  return `<svg viewBox="${thumb ? '340 0 460 150' : '0 0 800 261'}" preserveAspectRatio="${thumb ? 'xMidYMid' : 'xMaxYMax'} slice" focusable="false" aria-hidden="true">${sky}${b}<rect class="${ground}" y="149.5" width="800" height="112"/></svg>`;
+  if (thumb) return `<svg viewBox="340 0 460 150" preserveAspectRatio="xMidYMid slice" focusable="false" aria-hidden="true">${sky}${b}</svg>`;
+  // Las colinas llegan planas a los bordes para que en la unión no haya un pico.
+  // El paisaje sigue hacia la izquierda en copias alternas, una del revés y otra del derecho, para que casen los bordes.
+  // Cada una mide un número entero de píxeles (scene.css); si no, se vería una raya en la unión. El suelo baja hasta donde haga falta.
+  const copies = Array.from({ length: TILES }, (_, i) => `<use href="#far${uid}" transform="${i % 2 ? `translate(${-800 * (i + 1)})` : `translate(${-800 * i}) scale(-1 1)`}"/>`).join('');
+  return `<svg viewBox="0 0 800 261" focusable="false" aria-hidden="true"><defs><g id="far${uid}">${air}${far}</g></defs>${copies}${sky}${b}<rect class="${ground}" x="${-800 * TILES}" y="149.5" width="${800 * (TILES + 1)}" height="3000"/></svg>`;
 }
 
 /** Marcado de una escena. `uid` distingue los degradados de cada copia; `thumb` recorta para las miniaturas. */

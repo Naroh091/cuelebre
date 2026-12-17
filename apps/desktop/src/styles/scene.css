@@ -44,8 +44,9 @@
 }
 :root[data-reach='muy'] {
   --pl: 1.2;
-  --pw: 190vw;
-  --ph: 185vh;
+  /* Con 142 la elipse acaba justo en la esquina opuesta */
+  --pw: 142vw;
+  --ph: 142vh;
   --bh: 1.1;
 }
 
@@ -79,6 +80,31 @@
       transparent 100%
     );
 }
+/* En «muy amplia» la luz no se apaga: llega hasta la esquina opuesta */
+:root[data-reach='muy'] .aura {
+  background:
+    radial-gradient(
+      ellipse 48vw 36vh at 97% 0,
+      color-mix(in srgb, var(--a1) 92%, transparent) 0,
+      color-mix(in srgb, var(--a1) 66%, transparent) 20%,
+      color-mix(in srgb, var(--a1) 40%, transparent) 42%,
+      color-mix(in srgb, var(--a1) 18%, transparent) 64%,
+      color-mix(in srgb, var(--a1) 6%, transparent) 84%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse var(--pw) var(--ph) at 100% 0,
+      color-mix(in srgb, var(--a2) 74%, transparent) 0,
+      color-mix(in srgb, var(--a2) 52%, transparent) 18%,
+      color-mix(in srgb, var(--a2) 36%, transparent) 38%,
+      color-mix(in srgb, var(--a2) 28%, transparent) 60%,
+      color-mix(in srgb, var(--a2) 22%, transparent) 100%
+    );
+}
+:root[data-reach='muy'] .aura .grain {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
 /* Franja de luz a lo largo de la cabecera (no en «contenida») */
 .aura::before {
   content: '';
@@ -104,19 +130,41 @@
   mask-image: radial-gradient(ellipse var(--pw) var(--ph) at 100% 0, #000, transparent 88%);
 }
 
-/* El dibujo: lienzo más alto que la cabecera (el suelo continúa) y máscara radial que lo funde */
+/* El dibujo: siempre a la misma escala, pegado a la derecha, y una máscara que lo funde. «Contenida» se queda en la
+   esquina; «amplia» llega a la mitad de la ventana a lo ancho y a lo alto; «muy amplia», a toda ella. */
 .scene {
+  --u: calc((var(--hh) + 16px) / 150);
   position: absolute;
   top: 0;
   right: 0;
   z-index: 0;
-  width: calc((var(--hh) + 16px) * 5.34);
-  max-width: 70%;
-  height: calc((var(--hh) + 16px) * 1.74);
+  width: 56vw;
+  height: 56vh;
   pointer-events: none;
   overflow: hidden;
   -webkit-mask-image: radial-gradient(
-    ellipse 74% 57.5% at 72% 15%,
+    ellipse 100% 100% at 100% 0,
+    #000 62%,
+    rgba(0, 0, 0, 0.8) 73%,
+    rgba(0, 0, 0, 0.48) 83%,
+    rgba(0, 0, 0, 0.18) 92%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 100% 100% at 100% 0,
+    #000 62%,
+    rgba(0, 0, 0, 0.8) 73%,
+    rgba(0, 0, 0, 0.48) 83%,
+    rgba(0, 0, 0, 0.18) 92%,
+    transparent 100%
+  );
+}
+:root[data-reach='contenida'] .scene {
+  width: calc(var(--u) * 800);
+  max-width: 70%;
+  height: calc(var(--u) * 261);
+  -webkit-mask-image: radial-gradient(
+    ellipse 71% 57.5% at 72% 15%,
     #000 38%,
     rgba(0, 0, 0, 0.8) 54%,
     rgba(0, 0, 0, 0.48) 70%,
@@ -124,7 +172,7 @@
     transparent 100%
   );
   mask-image: radial-gradient(
-    ellipse 74% 57.5% at 72% 15%,
+    ellipse 71% 57.5% at 72% 15%,
     #000 38%,
     rgba(0, 0, 0, 0.8) 54%,
     rgba(0, 0, 0, 0.48) 70%,
@@ -132,22 +180,21 @@
     transparent 100%
   );
 }
+/* Entera en la cabecera y las pestañas; por debajo queda como un tinte, para que el carril se lea */
 :root[data-reach='muy'] .scene {
-  -webkit-mask-image: radial-gradient(
-    ellipse 82% 104% at 72% 9%,
-    #000 36%,
-    rgba(0, 0, 0, 0.27) 44%,
-    rgba(0, 0, 0, 0.19) 56%,
-    rgba(0, 0, 0, 0.1) 75%,
-    transparent 100%
+  width: 100%;
+  height: 100%;
+  -webkit-mask-image: linear-gradient(
+    #000 calc(var(--hh) + 10px),
+    rgba(0, 0, 0, 0.5) calc(var(--hh) + 30px),
+    rgba(0, 0, 0, 0.12) calc(var(--hh) + 54px),
+    rgba(0, 0, 0, 0.08) 100%
   );
-  mask-image: radial-gradient(
-    ellipse 82% 104% at 72% 9%,
-    #000 36%,
-    rgba(0, 0, 0, 0.27) 44%,
-    rgba(0, 0, 0, 0.19) 56%,
-    rgba(0, 0, 0, 0.1) 75%,
-    transparent 100%
+  mask-image: linear-gradient(
+    #000 calc(var(--hh) + 10px),
+    rgba(0, 0, 0, 0.5) calc(var(--hh) + 30px),
+    rgba(0, 0, 0, 0.12) calc(var(--hh) + 54px),
+    rgba(0, 0, 0, 0.08) 100%
   );
 }
 :root[data-scene='none'] .scene {
@@ -163,6 +210,13 @@
   width: 100%;
   height: 100%;
   display: block;
+}
+.scene svg {
+  inset: 0 0 auto auto;
+  width: round(calc(var(--u) * 800), 1px);
+  height: auto;
+  aspect-ratio: 800 / 261;
+  overflow: visible;
 }
 .scene svg * {
   transition:
@@ -301,4 +355,32 @@
 :root[data-reach='muy'] .veiled {
   background-image: var(--veil, none);
   background-attachment: fixed;
+}
+
+/* Ahí la escena pasa también por detrás de la marca, la fecha y las pestañas: el mismo cristal que los botones de la cabecera */
+:root[data-reach='muy']:not([data-scene='none']) :is(.brand, .dayline, .tabnew) {
+  background: color-mix(in srgb, var(--bg2) 78%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+  border-radius: 12px;
+}
+:root[data-reach='muy']:not([data-scene='none']) .brand {
+  justify-self: start;
+  padding: 3px 14px 3px 5px;
+}
+:root[data-reach='muy'][data-lights]:not([data-scene='none']) .brand {
+  margin-bottom: 8px;
+  padding: 3px 14px 3px 5px;
+}
+:root[data-reach='muy']:not([data-scene='none']) .dayline {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0 14px 0 2px;
+  border-right: 0;
+}
+:root[data-reach='muy']:not([data-scene='none']) .tabnew {
+  height: 26px;
+  margin: 0 0 4px 6px;
+  border-radius: 8px;
+  opacity: 1;
 }
