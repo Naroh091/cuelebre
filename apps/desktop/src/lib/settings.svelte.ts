@@ -14,12 +14,14 @@ export type Settings = {
   notificationContent: boolean;
   /** Seguir recibiendo correo al cerrar la ventana. */
   background: boolean;
+  /** Dar por leída una conversación al abrirla. */
+  markRead: boolean;
 };
 
 // Los de serie que lee el núcleo están también en src-tauri (notify.rs y system.rs).
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
-const DEFAULTS: Settings = { undoSend: 10, signReplies: true, remoteImages: false, notifications: true, notificationSound: true, notificationContent: true, background: mac };
+const DEFAULTS: Settings = { undoSend: 10, signReplies: true, remoteImages: false, notifications: true, notificationSound: true, notificationContent: true, background: mac, markRead: true };
 export const UNDO_SEND = [0, 5, 10, 20, 30];
 
 class SettingsState {

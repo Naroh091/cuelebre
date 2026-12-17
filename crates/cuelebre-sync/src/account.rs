@@ -62,6 +62,9 @@ pub struct AccountSettings {
     pub imap: Server,
     pub smtp: Server,
     pub auth: AuthMethod,
+    /// Nombre con el que se entra, si no es la dirección de correo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
     /// Mensajes por carpeta que se sincronizan; sin valor, todos.
     #[serde(default)]
     pub max_messages_per_folder: Option<u32>,
@@ -91,6 +94,7 @@ impl AccountSettings {
             auth: AuthMethod::OAuth {
                 provider: "google".into(),
             },
+            username: None,
             max_messages_per_folder: None,
             skip_virtual_folders: true,
             accept_invalid_certs: false,
@@ -274,7 +278,10 @@ pub async fn credentials(
         .ok_or_else(|| AccountError::MissingSecret(email.to_owned()))?;
     match &settings.auth {
         AuthMethod::Password => Ok(Auth::Password {
-            user: email.to_owned(),
+            user: settings
+                .username
+                .clone()
+                .unwrap_or_else(|| email.to_owned()),
             password: secret,
         }),
         AuthMethod::OAuth { provider } => {

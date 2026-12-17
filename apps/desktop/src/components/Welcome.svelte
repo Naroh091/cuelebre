@@ -2,6 +2,7 @@
   // Bienvenida cuando aún no hay cuentas. Añadir una cuenta de Gmail abre el navegador del sistema;
   // no hay orden de cancelar, así que se dice con claridad.
   import { app } from '../lib/app.svelte';
+  import { ui } from '../lib/ui.svelte';
   import Icon from './Icon.svelte';
 </script>
 
@@ -10,10 +11,13 @@
     <h1>Te damos la bienvenida a Cuelebre</h1>
     <p class="lead">Todavía no hay ninguna cuenta de correo en este equipo. Añade la primera y la bandeja empezará a sincronizarse sola.</p>
 
+    <div class="adds">
     <button class="btn pri big" onclick={() => app.addGmail()} disabled={!app.canAddGmail || app.addingAccount}>
       {#if app.addingAccount}<Icon name="sync" spin />{:else}<Icon name="plus" />{/if}
       Añadir cuenta de Gmail
     </button>
+    <button class="btn big" onclick={() => (ui.addAccount = true)} disabled={app.addingAccount}><Icon name="plus" /> Añadir otra cuenta de correo</button>
+    </div>
 
     {#if app.addingAccount}
       <p class="wait" role="status">
@@ -29,9 +33,7 @@
       </p>
     {/if}
 
-    <p class="alt">
-      Para otras cuentas IMAP, por ahora se añaden desde la línea de órdenes con <code>cuelebre login password</code>.
-    </p>
+    <p class="alt">Vale cualquier cuenta que se pueda leer por IMAP: la de tu proveedor, tu trabajo o tu propio dominio.</p>
   </div>
 </main>
 
@@ -60,6 +62,11 @@
     line-height: 1.6;
     max-width: 46ch;
     margin-bottom: 22px;
+  }
+  .adds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .big {
     padding: 9px 18px;

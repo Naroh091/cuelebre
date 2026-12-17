@@ -12,6 +12,8 @@ class UiState {
   confirm = $state<ConfirmState | null>(null);
   /** Apartado abierto de las preferencias; nulo si están cerradas. */
   prefs = $state<PrefsSection | null>(null);
+  /** Diálogo para añadir una cuenta con contraseña. */
+  addAccount = $state(false);
 
   openMenu(anchor: HTMLElement, items: MenuItem[], title: string | null = null) {
     const r = anchor.getBoundingClientRect();

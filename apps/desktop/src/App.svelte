@@ -7,6 +7,7 @@
   import { ui } from './lib/ui.svelte';
   import AppearancePanel from './components/AppearancePanel.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
+  import AddAccount from './components/AddAccount.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
   import Header from './components/Header.svelte';
   import Icon from './components/Icon.svelte';
@@ -90,7 +91,7 @@
   function onKey(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      if (app.introId || ui.prefs) return;
+      if (app.introId || ui.prefs || ui.addAccount) return;
       app.paletteOpen = !app.paletteOpen;
       return;
     }
@@ -107,7 +108,7 @@
       if (!e.repeat && app.undo()) e.preventDefault();
       return;
     }
-    if (app.paletteOpen || ui.confirm || ui.prefs || app.introId || app.quick || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (app.paletteOpen || ui.confirm || ui.prefs || ui.addAccount || app.introId || app.quick || e.metaKey || e.ctrlKey || e.altKey) return;
     const el = e.target as HTMLElement;
     if (el.closest('input, textarea, select, [contenteditable], [role="menu"]')) return;
 
@@ -248,6 +249,7 @@
 {#if look.panelOpen}<AppearancePanel />{/if}
 {#if app.paletteOpen}<CommandPalette />{/if}
 {#if ui.prefs}<Preferences />{/if}
+{#if ui.addAccount}<AddAccount />{/if}
 <Menu />
 <ConfirmDialog />
 <SyncIntro />

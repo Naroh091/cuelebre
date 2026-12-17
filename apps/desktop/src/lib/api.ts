@@ -91,6 +91,15 @@ export type SavedDraft = Omit<DraftInput, 'replyToMessageId'> & { id: number; fi
 export type SentEvent = { draftId: number; accountId: string; error: string | null; warning: string | null };
 export type SyncedEvent = { accountId: string; added: number; removed: number; flagsUpdated: number };
 
+export type Security = 'tls' | 'starttls' | 'none';
+export type Server = { host: string; port: number; security: Security };
+/**
+ * Servidores propuestos para una dirección. `source`: proveedor conocido, base pública de Thunderbird o nombres supuestos.
+ * `advice`: lo que conviene decir sobre el proveedor.
+ */
+export type Discovery = { imap: Server; smtp: Server; username: string; source: 'known' | 'directory' | 'guess'; advice: 'appPassword' | 'ownLogin' | 'gmail' | null };
+export type NewMailAccount = { email: string; name: string; username: string; password: string; imap: Server; smtp: Server };
+
 /** El servidor de una cuenta ha traído resultados (`added`) o ha terminado de buscar (`done`). */
 export type FoundEvent = { token: number; accountId: string; added: number; done: boolean; error: string | null };
 
@@ -126,6 +135,10 @@ export interface Backend {
   canAddGmailAccount(): Promise<boolean>;
   /** Abre el navegador del sistema; tarda lo que el usuario tarde en Google (hasta cinco minutos). */
   addGmailAccount(): Promise<Account>;
+  /** Propone los servidores de una dirección. */
+  discoverAccount(email: string): Promise<Discovery>;
+  /** Comprueba que se puede entrar con esos datos y, solo entonces, guarda la cuenta. */
+  addMailAccount(account: NewMailAccount): Promise<Account>;
   /** Quita la cuenta de este equipo (correo guardado y credenciales); no borra nada en el servidor. */
   removeAccount(accountId: string): Promise<void>;
   /** Borradores que todavía no están en la carpeta del servidor. */
@@ -200,6 +213,8 @@ async function tauriBackend(): Promise<Backend> {
     syncStatus: () => invoke<SyncStatus[]>('sync_status'),
     canAddGmailAccount: () => invoke<boolean>('can_add_gmail_account'),
     addGmailAccount: () => invoke<Account>('add_gmail_account'),
+    discoverAccount: (email) => invoke<Discovery>('discover_account', { email }),
+    addMailAccount: (account) => invoke<Account>('add_mail_account', { account }),
     removeAccount: (accountId) => invoke<void>('remove_account', { accountId }),
     listLocalDrafts: (accountId) => invoke<SavedDraft[]>('list_local_drafts', { accountId }),
     saveDraft: (draftId, draft) => invoke<number>('save_draft', { draftId, draft }),

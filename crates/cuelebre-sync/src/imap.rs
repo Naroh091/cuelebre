@@ -188,6 +188,18 @@ async fn tls_handshake(config: &ImapConfig, tcp: TcpStream) -> Result<Box<dyn Tr
     Ok(Box::new(stream))
 }
 
+/// Lo que dijo el servidor al rechazar la entrada, sin el envoltorio de la
+/// biblioteca: de `no response: code: None, info: Some("x")` queda `x`.
+fn server_words(error: &str) -> String {
+    error
+        .split_once("info: Some(\"")
+        .and_then(|(_, rest)| rest.rsplit_once("\")"))
+        .map_or_else(
+            || error.to_owned(),
+            |(words, _)| words.replace("\\\"", "\""),
+        )
+}
+
 struct XOAuth2(String);
 
 impl async_imap::Authenticator for XOAuth2 {
@@ -316,11 +328,11 @@ impl ImapSession {
             Auth::Password { user, password } => client
                 .login(user, password)
                 .await
-                .map_err(|(err, _)| ImapError::Auth(err.to_string()))?,
+                .map_err(|(err, _)| ImapError::Auth(server_words(&err.to_string())))?,
             Auth::OAuth2 { user, access_token } => client
                 .authenticate("XOAUTH2", XOAuth2(xoauth2_response(user, access_token)))
                 .await
-                .map_err(|(err, _)| ImapError::Auth(err.to_string()))?,
+                .map_err(|(err, _)| ImapError::Auth(server_words(&err.to_string())))?,
         };
 
         let capabilities = session
@@ -614,6 +626,17 @@ mod tests {
             xoauth2_response("ana@example.test", "tok"),
             "user=ana@example.test\x01auth=Bearer tok\x01\x01"
         );
+    }
+
+    #[test]
+    fn a_rejection_keeps_only_what_the_server_said() {
+        assert_eq!(
+            server_words(
+                "no response: code: None, info: Some(\"[AUTHENTICATIONFAILED] Authentication failed.\")"
+            ),
+            "[AUTHENTICATIONFAILED] Authentication failed."
+        );
+        assert_eq!(server_words("connection lost"), "connection lost");
     }
 
     #[test]

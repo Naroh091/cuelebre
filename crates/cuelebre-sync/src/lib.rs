@@ -3,6 +3,7 @@
 //! Motor de sincronización de Cuelebre.
 
 pub mod account;
+pub mod discover;
 pub mod drafts;
 pub mod imap;
 pub mod oauth;

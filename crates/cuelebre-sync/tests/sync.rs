@@ -1140,3 +1140,48 @@ async fn searching_the_server_brings_what_was_not_downloaded() {
     assert!(subjects(&store, "informe").is_empty());
     assert_eq!(subjects(&store, "is:starred").len(), 1);
 }
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn an_account_is_checked_before_it_is_saved() {
+    use cuelebre_sync::account::{AccountSettings, AuthMethod, Server};
+    use cuelebre_sync::discover::{CheckError, check};
+    let user = unique_user("comprobar");
+    let settings = AccountSettings {
+        imap: Server {
+            host: "127.0.0.1".into(),
+            port: 31143,
+            security: Security::None,
+        },
+        smtp: Server {
+            host: "127.0.0.1".into(),
+            port: 31587,
+            security: Security::StartTls,
+        },
+        auth: AuthMethod::Password,
+        username: None,
+        max_messages_per_folder: None,
+        skip_virtual_folders: false,
+        accept_invalid_certs: true,
+    };
+    let auth = |password: &str| Auth::Password {
+        user: user.clone(),
+        password: password.into(),
+    };
+    check(&settings, auth(PASSWORD)).await.unwrap();
+    assert!(matches!(
+        check(&settings, auth("otra")).await,
+        Err(CheckError::Incoming(ImapError::Auth(_)))
+    ));
+    // Si solo falla la salida, se dice cuál de los dos es.
+    let closed = AccountSettings {
+        smtp: Server {
+            port: 31999,
+            ..settings.smtp.clone()
+        },
+        ..settings.clone()
+    };
+    let error = check(&closed, auth(PASSWORD)).await.unwrap_err();
+    assert!(matches!(error, CheckError::Outgoing(_)), "{error}");
+    assert!(!error.to_string().contains(PASSWORD));
+}

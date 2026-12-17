@@ -21,6 +21,11 @@ Variables de entorno:
   aplicación OAuth de Google, necesarios para «Añadir cuenta de Gmail».
   Cómo conseguirlos: [docs/gmail-oauth.md](../../docs/gmail-oauth.md).
 
+Las cuentas que no son de Gmail se añaden con su contraseña desde «Añadir otra
+cuenta de correo». Para proponer los servidores se consulta el dominio (nunca la
+dirección) en la base pública de Thunderbird; la contraseña va al llavero del
+sistema y la cuenta solo se guarda si se puede entrar en los dos servidores.
+
 La aplicación y `cuelebre` (la línea de órdenes) pueden compartir base de
 datos: una cuenta añadida con `cuelebre login` aparece en la aplicación.
 

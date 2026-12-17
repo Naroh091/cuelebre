@@ -83,7 +83,7 @@
   }
 </script>
 
-{#snippet toggle(key: 'signReplies' | 'remoteImages' | 'notifications' | 'notificationSound' | 'notificationContent' | 'background', title: string, about: string, off = false)}
+{#snippet toggle(key: 'signReplies' | 'remoteImages' | 'markRead' | 'notifications' | 'notificationSound' | 'notificationContent' | 'background', title: string, about: string, off = false)}
   <div class="opt">
     <span id={`pf-${key}`}><b>{title}</b><small>{about}</small></span>
     <button class="sw" role="switch" aria-checked={S[key]} aria-labelledby={`pf-${key}`} disabled={off} onclick={() => set(key, !S[key])}><i></i></button>
@@ -109,6 +109,7 @@
       <button class="ib close" onclick={close} aria-label="Cerrar las preferencias"><Icon name="x" /></button>
       {#if ui.prefs === 'general'}
         <h3>General</h3>
+        {@render toggle('markRead', 'Dar por leída una conversación al abrirla', 'Si lo apagas, se marca a mano con su atajo o desde el menú.')}
         {@render toggle('notifications', 'Avisar del correo nuevo', 'Solo de lo que entra en la bandeja de entrada, y no si ya estás mirando Cuelebre.')}
         {@render toggle('notificationContent', 'Enseñar quién escribe y qué dice', 'Apágalo si otras personas ven tu pantalla.', !S.notifications)}
         {@render toggle('notificationSound', 'Con sonido', 'El que tenga el sistema para los avisos.', !S.notifications)}
@@ -151,9 +152,12 @@
             <button class="btn sm quit" onclick={() => app.askRemoveAccount(id)}>Quitar esta cuenta del equipo</button>
           {/key}
         {/if}
-        {#if app.canAddGmail}
-          <button class="btn add" onclick={() => app.addGmail()} disabled={app.addingAccount}><Icon name={app.addingAccount ? 'sync' : 'plus'} spin={app.addingAccount} size={15} />{app.addingAccount ? 'Esperando a Google…' : 'Añadir una cuenta de Gmail'}</button>
-        {/if}
+        <div class="adds">
+          {#if app.canAddGmail}
+            <button class="btn" onclick={() => app.addGmail()} disabled={app.addingAccount}><Icon name={app.addingAccount ? 'sync' : 'plus'} spin={app.addingAccount} size={15} />{app.addingAccount ? 'Esperando a Google…' : 'Añadir una cuenta de Gmail'}</button>
+          {/if}
+          <button class="btn" onclick={() => (ui.addAccount = true)} disabled={app.addingAccount}><Icon name="plus" size={15} />Añadir otra cuenta de correo</button>
+        </div>
       {:else if ui.prefs === 'privacy'}
         <h3>Privacidad</h3>
         {@render toggle('remoteImages', 'Cargar siempre las imágenes de internet', 'Al cargarlas, quien envía el mensaje puede saber que lo has abierto, cuándo y desde dónde.')}
@@ -303,8 +307,10 @@
     margin-top: 14px;
     color: var(--bad);
   }
-  .add {
+  .adds {
     display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-top: 22px;
   }
   dl {

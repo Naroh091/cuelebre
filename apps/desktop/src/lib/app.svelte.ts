@@ -2,7 +2,7 @@
 // La interfaz no guarda datos por su cuenta: pinta lo que devuelve el núcleo, aplica cada acción al momento
 // (optimista) y recarga cuando llega el aviso de sincronización.
 import { SvelteSet } from 'svelte/reactivity';
-import { api, errorText, type FoundEvent, type Account, type Address, type Attachment, type Backend, type Folder, type FolderRole, type Message, type SavedDraft, type SyncStatus, type Thread } from './api';
+import { api, errorText, type FoundEvent, type NewMailAccount, type Account, type Address, type Attachment, type Backend, type Folder, type FolderRole, type Message, type SavedDraft, type SyncStatus, type Thread } from './api';
 import { folderName, sortFolders } from './format';
 import { settings } from './settings.svelte';
 import { ui } from './ui.svelte';
@@ -206,15 +206,30 @@ class AppState {
     this.addingAccount = true;
     this.addError = null;
     try {
-      const acc = await this.#api.addGmailAccount();
-      await this.loadAccounts();
-      void this.go({ kind: 'folder', accountId: this.accounts.length > 1 ? acc.id : null, folderId: null });
-      this.introId = acc.id;
+      await this.#added(await this.#api.addGmailAccount());
     } catch (e) {
       this.addError = errorText(e);
       if (this.accounts.length) this.say(this.addError, true);
     } finally {
       this.addingAccount = false;
+    }
+  }
+
+  /** Enseña una cuenta recién añadida mientras llega su correo. */
+  async #added(acc: Account) {
+    await this.loadAccounts();
+    void this.go({ kind: 'folder', accountId: this.accounts.length > 1 ? acc.id : null, folderId: null });
+    this.introId = acc.id;
+  }
+
+  /** Añade una cuenta con contraseña. Devuelve el motivo si no se ha podido. */
+  async addMail(account: NewMailAccount): Promise<string | null> {
+    try {
+      this.addError = null;
+      await this.#added(await this.#api.addMailAccount(account));
+      return null;
+    } catch (e) {
+      return errorText(e);
     }
   }
 
@@ -481,7 +496,7 @@ class AppState {
         const last = msgs[msgs.length - 1];
         if (last) this.expanded.add(last.id);
         // Abrir un hilo no leído lo marca como leído.
-        if (msgs.some((m) => !m.flags.seen)) void this.setSeen(t, true);
+        if (settings.values.markRead && msgs.some((m) => !m.flags.seen)) void this.setSeen(t, true);
       }
     } catch (e) {
       if (token !== this.#openToken) return;

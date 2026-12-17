@@ -6,6 +6,7 @@
 //! es el único que abre la base de datos, mantiene las cuentas sincronizadas y
 //! atiende a la interfaz.
 
+mod accounts;
 mod attachments;
 mod commands;
 mod drafts;
@@ -182,6 +183,8 @@ pub fn run() {
             commands::list_threads,
             commands::get_thread,
             commands::search_threads,
+            accounts::discover_account,
+            accounts::add_mail_account,
             search::search_server,
             search::cancel_search,
             commands::set_mark,

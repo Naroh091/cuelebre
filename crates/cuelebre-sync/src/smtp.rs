@@ -80,6 +80,8 @@ pub enum SmtpError {
     Rejected(String),
     #[error("no se pudo enviar: {0}")]
     Transport(String),
+    #[error("no se pudo conectar: {0}")]
+    Connect(String),
     #[error("no se pudo construir el mensaje: {0}")]
     Build(#[from] std::io::Error),
 }
@@ -234,6 +236,18 @@ fn envelope_address(address: &Address) -> Result<lettre::Address> {
         .email
         .parse()
         .map_err(|_| SmtpError::InvalidAddress(address.email.clone()))
+}
+
+/// Entra en el servidor y sale sin enviar nada, para comprobar una cuenta.
+pub async fn check(config: &SmtpConfig) -> Result<()> {
+    match transport(config)?.test_connection().await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(SmtpError::Connect("el servidor no responde".into())),
+        Err(err) if err.is_permanent() || err.is_transient() => {
+            Err(SmtpError::Rejected(err.to_string()))
+        }
+        Err(err) => Err(SmtpError::Connect(err.to_string())),
+    }
 }
 
 /// Envía un mensaje y devuelve la copia que debe guardarse en «Enviados».

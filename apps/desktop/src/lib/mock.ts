@@ -583,6 +583,24 @@ export function mockBackend(): Backend {
       }, 6000);
       return structuredClone(next);
     },
+    async discoverAccount(email) {
+      await wait(500);
+      const domain = /^[^@\s]+@([a-z0-9.-]+\.[a-z]+)$/i.exec(email.trim())?.[1]?.toLowerCase();
+      if (!domain) throw 'eso no parece una dirección de correo';
+      const tls = (host: string, port: number) => ({ host, port, security: 'tls' as const });
+      if (domain === 'gmail.com') return { imap: tls('imap.gmail.com', 993), smtp: tls('smtp.gmail.com', 465), username: email.trim(), source: 'known', advice: 'gmail' };
+      if (domain === 'icloud.com') return { imap: tls('imap.mail.me.com', 993), smtp: { host: 'smtp.mail.me.com', port: 587, security: 'starttls' }, username: email.trim(), source: 'known', advice: 'appPassword' };
+      const known = domain.endsWith('.example');
+      return { imap: tls(`imap.${domain}`, 993), smtp: tls(`smtp.${domain}`, 465), username: email.trim(), source: known ? 'directory' : 'guess', advice: null };
+    },
+    async addMailAccount(account) {
+      await wait(1200);
+      if (params.has('cuentafalla') || account.password === 'mala') throw 'el servidor de entrada no ha dejado entrar: [AUTHENTICATIONFAILED] Authentication failed.';
+      const added: Account = { id: account.email, email: account.email, displayName: account.name, provider: 'imap', signature: '' };
+      accounts = [...accounts.filter((a) => a.id !== added.id), added];
+      setTimeout(() => statusHandlers.forEach((h) => h({ accountId: added.id, state: 'idle', message: null, lastSync: Math.floor(Date.now() / 1000), progress: null })), 1500);
+      return structuredClone(added);
+    },
     async removeAccount(accountId) {
       await wait(60);
       accounts = accounts.filter((a) => a.id !== accountId);
