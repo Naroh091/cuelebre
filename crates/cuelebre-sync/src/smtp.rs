@@ -126,8 +126,14 @@ fn build(message: &OutgoingMessage, message_id: &str, with_bcc: bool) -> Result<
     Ok(builder.write_to_vec()?)
 }
 
+/// Construye la versión de un borrador que se guarda en el servidor. No hace
+/// falta que tenga destinatarios.
+pub fn draft(message: &OutgoingMessage, message_id: &str) -> Result<Vec<u8>> {
+    build(message, message_id, true)
+}
+
 /// Genera un `Message-ID` único con el dominio del remitente.
-fn new_message_id(from: &Address) -> String {
+pub fn new_message_id(from: &Address) -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
 

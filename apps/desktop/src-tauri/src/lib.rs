@@ -8,6 +8,7 @@
 
 mod attachments;
 mod commands;
+mod drafts;
 #[cfg(target_os = "macos")]
 mod menu;
 mod sync;
@@ -67,6 +68,9 @@ fn open_main_window(app: &tauri::App) -> tauri::Result<()> {
         .title("Cuelebre")
         .inner_size(1440.0, 900.0)
         .min_inner_size(1100.0, 700.0)
+        // Los ficheros que se sueltan los recibe la interfaz, con su contenido:
+        // así nunca maneja rutas del disco.
+        .disable_drag_drop_handler()
         .on_new_window(|url, _features| {
             open_external(&url);
             tauri::webview::NewWindowResponse::Deny
@@ -99,6 +103,8 @@ pub fn run() {
         .setup(|app| {
             let path = database_path(app)?;
             let store = Store::open(&path)?;
+            // Lo que se quedó a medias la última vez se conserva y sube.
+            store.close_all_drafts()?;
             let accounts = store.accounts()?;
             let status = sync::StatusBoard::default();
             for account in accounts {
@@ -129,7 +135,18 @@ pub fn run() {
             commands::add_gmail_account,
             commands::remove_account,
             commands::report_ui_error,
-            commands::send_message,
+            drafts::list_local_drafts,
+            drafts::save_draft,
+            drafts::open_draft,
+            drafts::resume_draft,
+            drafts::release_draft,
+            drafts::close_draft,
+            drafts::discard_draft,
+            drafts::attach_file,
+            drafts::attach_from_message,
+            drafts::detach_file,
+            drafts::send_draft,
+            drafts::suggest_addresses,
             attachments::attachment_data,
             attachments::save_attachment,
             attachments::open_attachment,

@@ -10,6 +10,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::correspondent;
 use crate::mime::ParsedMessage;
 use crate::model::{Address, FolderRole, MessageFlags};
 
@@ -158,7 +159,70 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE task ADD COLUMN started INTEGER NOT NULL DEFAULT 0;
     UPDATE task SET started = 1 WHERE attempts > 0;
     ",
+    // 4: borradores y personas con las que se ha cruzado correo.
+    r"
+    CREATE TABLE draft (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id      TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+        content         TEXT NOT NULL,
+        -- Versión actual, la que ya puede subir y la que está en el servidor.
+        revision        INTEGER NOT NULL DEFAULT 1,
+        ready_revision  INTEGER NOT NULL DEFAULT 0,
+        synced_revision INTEGER NOT NULL DEFAULT 0,
+        -- Message-ID de la última versión que subió.
+        message_id      TEXT,
+        -- Se está escribiendo ahora mismo.
+        open            INTEGER NOT NULL DEFAULT 1,
+        -- Enviado o descartado: falta borrarlo del servidor.
+        closed          INTEGER NOT NULL DEFAULT 0,
+        updated_at      INTEGER NOT NULL DEFAULT (unixepoch())
+    ) STRICT;
+    CREATE INDEX draft_by_account ON draft (account_id);
+
+    -- Message-ID de las versiones que pueden estar en el servidor.
+    CREATE TABLE draft_copy (
+        draft_id    INTEGER NOT NULL REFERENCES draft(id) ON DELETE CASCADE,
+        message_id  TEXT NOT NULL,
+        UNIQUE (draft_id, message_id)
+    ) STRICT;
+    CREATE INDEX draft_copy_by_message_id ON draft_copy (message_id);
+
+    CREATE TABLE draft_attachment (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        draft_id      INTEGER NOT NULL REFERENCES draft(id) ON DELETE CASCADE,
+        filename      TEXT NOT NULL,
+        content_type  TEXT NOT NULL,
+        data          BLOB NOT NULL
+    ) STRICT;
+    CREATE INDEX draft_attachment_by_draft ON draft_attachment (draft_id);
+
+    CREATE TABLE correspondent (
+        id          INTEGER PRIMARY KEY,
+        account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+        email       TEXT NOT NULL,
+        name        TEXT,
+        -- Mensajes que se le han enviado y que se han recibido de esa persona.
+        sent        INTEGER NOT NULL DEFAULT 0,
+        received    INTEGER NOT NULL DEFAULT 0,
+        last_date   INTEGER NOT NULL DEFAULT 0,
+        UNIQUE (account_id, email)
+    ) STRICT;
+    -- Mensajes ya contados.
+    CREATE TABLE correspondent_message (
+        account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+        stable_id   TEXT NOT NULL,
+        PRIMARY KEY (account_id, stable_id)
+    ) STRICT, WITHOUT ROWID;
+    -- rowid = correspondent.id.
+    CREATE VIRTUAL TABLE correspondent_fts USING fts5 (
+        name, email,
+        tokenize = 'unicode61 remove_diacritics 2'
+    );
+    ",
 ];
+
+/// Migración tras la que hay que contar a las personas del correo ya guardado.
+const COUNT_CORRESPONDENTS: usize = 4;
 
 /// Errores del almacén.
 #[derive(Debug, thiserror::Error)]
@@ -332,7 +396,7 @@ const FOLDER_COLUMNS: &str =
 
 /// Convierte lo que escribe el usuario en una consulta FTS5 segura: cada
 /// palabra se busca como prefijo y ningún carácter se interpreta como operador.
-fn fts_query(input: &str) -> String {
+pub(crate) fn fts_query(input: &str) -> String {
     input
         .split_whitespace()
         .map(|word| format!("\"{}\"*", word.replace('"', "\"\"")))
@@ -479,7 +543,9 @@ pub(crate) fn assign_thread(
 
 /// Recalcula los datos resumidos de un hilo, o lo borra si se ha quedado vacío.
 ///
-/// Las copias de un mismo mensaje en varias carpetas cuentan una sola vez.
+/// Las copias de un mismo mensaje en varias carpetas cuentan una sola vez. Un
+/// borrador no cambia la fecha ni el extracto de una conversación: escribir una
+/// respuesta no debe subirla al principio de la lista.
 fn refresh_thread(conn: &Connection, thread_id: i64) -> Result<()> {
     let first_subject: Option<String> = conn
         .prepare_cached(
@@ -496,10 +562,11 @@ fn refresh_thread(conn: &Connection, thread_id: i64) -> Result<()> {
         "UPDATE thread SET
              subject = ?2,
              snippet = coalesce((SELECT snippet FROM message WHERE thread_id = ?1
-                                 ORDER BY coalesce(date, internal_date) DESC, id DESC LIMIT 1), ''),
+                                 ORDER BY draft, coalesce(date, internal_date) DESC, id DESC LIMIT 1), ''),
              (first_date, last_date, message_count, unread_count, flagged_count, attachment_count) = (
                  SELECT min(coalesce(date, internal_date)),
-                        max(coalesce(date, internal_date)),
+                        coalesce(max(CASE WHEN draft = 0 THEN coalesce(date, internal_date) END),
+                                 max(coalesce(date, internal_date))),
                         count(DISTINCT stable_id),
                         count(DISTINCT CASE WHEN seen = 0 THEN stable_id END),
                         count(DISTINCT CASE WHEN flagged = 1 THEN stable_id END),
@@ -612,6 +679,9 @@ impl Store {
         for (index, migration) in MIGRATIONS.iter().enumerate().skip(current as usize) {
             let tx = conn.transaction()?;
             tx.execute_batch(migration)?;
+            if index + 1 == COUNT_CORRESPONDENTS {
+                correspondent::count_stored(&tx)?;
+            }
             tx.pragma_update(None, "user_version", index as u32 + 1)?;
             tx.commit()?;
         }
@@ -672,6 +742,11 @@ impl Store {
         let tx = self.conn.transaction()?;
         tx.execute(
             "DELETE FROM message_fts WHERE rowid IN (SELECT id FROM message WHERE account_id = ?1)",
+            [id],
+        )?;
+        tx.execute(
+            "DELETE FROM correspondent_fts
+             WHERE rowid IN (SELECT id FROM correspondent WHERE account_id = ?1)",
             [id],
         )?;
         tx.execute("DELETE FROM account WHERE id = ?1", [id])?;
@@ -941,6 +1016,30 @@ impl Store {
             &parsed.stable_id,
             parsed.message_id.as_deref(),
         )?;
+        // Ni los borradores ni lo que hay en spam o en la papelera dicen con
+        // quién se escribe el usuario.
+        let counts: bool = !remote.flags.draft
+            && tx.query_row(
+                "SELECT coalesce(role, '') NOT IN ('junk', 'trash', 'drafts')
+                 FROM folder WHERE id = ?1",
+                [folder_id],
+                |row| row.get(0),
+            )?;
+        if counts {
+            correspondent::count(
+                &tx,
+                &correspondent::Seen {
+                    account_id,
+                    stable_id: &parsed.stable_id,
+                    date: parsed.date.or(remote.internal_date),
+                    from: &parsed.from,
+                    to: &parsed.to,
+                    cc: &parsed.cc,
+                    bcc: &parsed.bcc,
+                    is_list: parsed.is_list,
+                },
+            )?;
+        }
         tx.commit()?;
         Ok(id)
     }
@@ -1176,10 +1275,19 @@ impl Store {
 
     /// Quienes han escrito en un hilo, sin repetir, por orden de aparición.
     pub fn thread_participants(&self, thread_id: i64) -> Result<Vec<Address>> {
-        let mut statement = self.conn.prepare(
-            "SELECT from_json FROM message WHERE thread_id = ?1
-             ORDER BY coalesce(date, internal_date), id",
-        )?;
+        self.thread_addresses(thread_id, "from_json")
+    }
+
+    /// A quienes se ha escrito en un hilo (campo «Para»), sin repetir.
+    pub fn thread_recipients(&self, thread_id: i64) -> Result<Vec<Address>> {
+        self.thread_addresses(thread_id, "to_json")
+    }
+
+    fn thread_addresses(&self, thread_id: i64, column: &'static str) -> Result<Vec<Address>> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT {column} FROM message WHERE thread_id = ?1
+             ORDER BY coalesce(date, internal_date), id"
+        ))?;
         let rows = statement.query_map([thread_id], |row| row.get::<_, String>(0))?;
         let mut participants: Vec<Address> = Vec::new();
         for row in rows {
@@ -1695,6 +1803,36 @@ mod tests {
             ("Plan", 3)
         );
         assert_eq!(threads[1].message_count, 1);
+    }
+
+    #[test]
+    fn a_draft_reply_does_not_move_its_thread_up() {
+        let (mut store, inbox) = store_with_inbox();
+        let original = raw_message("a@x.test", "Plan", "Mon, 1 Jun 2026 10:00:00 +0000", &[]);
+        let reply = raw_message(
+            "b@x.test",
+            "Re: Plan",
+            "Tue, 2 Jun 2026 10:00:00 +0000",
+            &["a@x.test"],
+        );
+        store
+            .upsert_message(ACCOUNT, inbox, &remote(1), &original, true)
+            .unwrap();
+        let mut draft = remote(2);
+        draft.flags.draft = true;
+        store
+            .upsert_message(ACCOUNT, inbox, &draft, &reply, true)
+            .unwrap();
+        let thread = store.threads(ACCOUNT, None, 10, 0).unwrap().remove(0);
+        assert_eq!(thread.last_date, original.date);
+        assert_eq!(thread.snippet, "cuerpo de a@x.test");
+        assert_eq!(thread.message_count, 2);
+
+        // Un borrador suelto sí tiene fecha y extracto.
+        store.delete_messages(inbox, &[1]).unwrap();
+        let thread = store.threads(ACCOUNT, None, 10, 0).unwrap().remove(0);
+        assert_eq!(thread.last_date, reply.date);
+        assert_eq!(thread.snippet, "cuerpo de b@x.test");
     }
 
     #[test]

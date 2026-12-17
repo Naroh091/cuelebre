@@ -8,13 +8,17 @@
   import { swipe } from '../lib/swipe';
   import { ui } from '../lib/ui.svelte';
   import Composer from './Composer.svelte';
+  import DropZone from './DropZone.svelte';
   import Icon from './Icon.svelte';
   import MessageView from './MessageView.svelte';
   import QuickLook from './QuickLook.svelte';
 
   const t = $derived(app.openThread);
   // app.messages sigue en orden cronológico; solo se invierte al pintar.
-  const shown = $derived(look.look.order === 'recent' ? [...app.messages].reverse() : app.messages);
+  const read = $derived(app.messages.filter((m) => !compose.isEditing(m)));
+  const shown = $derived(look.look.order === 'recent' ? [...read].reverse() : read);
+  /** El hilo es solo un borrador: lo que toca es seguir escribiéndolo. */
+  const onlyDraft = $derived(app.messages.length > 0 && app.messages.every((m) => m.flags.draft) ? app.messages[app.messages.length - 1] : undefined);
   const replyFirst = $derived(look.look.order === 'recent');
 
   function moveMenu(e: MouseEvent) {
@@ -46,7 +50,7 @@
     <div class="parked" role="status">
       <Icon name="draft" /><span>Tienes un mensaje a medio escribir{compose.draft?.subject ? `: «${compose.draft.subject}»` : ''}.</span>
       <button class="btn sm" onclick={() => compose.resume()}>Volver al borrador</button>
-      <button class="btn sm ghost" onclick={() => compose.discard()}>Descartar</button>
+      <button class="btn sm ghost" onclick={() => compose.close()}>Guardar y cerrar</button>
     </div>
   {/if}
   {#if compose.place === 'panel' && compose.draft}
@@ -69,9 +73,13 @@
         </button>
         <button class="ib" onclick={moreMenu} aria-haspopup="menu" aria-label="Más acciones" title="Más acciones"><Icon name="dots" /></button>
         <span class="sep"></span>
-        <button class="ib" onclick={() => compose.respondLast('forward')} aria-label="Reenviar" title="Reenviar (F)"><Icon name="forward" /></button>
-        <button class="ib" onclick={() => compose.respondLast('replyAll')} aria-label="Responder a todos" title={`Responder a todos (${KEYS.replyAll})`}><Icon name="replyall" /></button>
-        <button class="btn pri" onclick={() => compose.respondLast('reply')} title={`Responder (${KEYS.reply})`}><Icon name="reply" /> Responder</button>
+        {#if onlyDraft}
+          <button class="btn pri" onclick={() => compose.edit(onlyDraft)} disabled={compose.opening}><Icon name={compose.opening ? 'sync' : 'draft'} spin={compose.opening} /> Seguir escribiendo</button>
+        {:else}
+          <button class="ib" onclick={() => compose.respondLast('forward')} aria-label="Reenviar" title="Reenviar (F)"><Icon name="forward" /></button>
+          <button class="ib" onclick={() => compose.respondLast('replyAll')} aria-label="Responder a todos" title={`Responder a todos (${KEYS.replyAll})`}><Icon name="replyall" /></button>
+          <button class="btn pri" onclick={() => compose.respondLast('reply')} title={`Responder (${KEYS.reply})`}><Icon name="reply" /> Responder</button>
+        {/if}
       </div>
     </header>
     <div class="rbody scroll">
@@ -98,6 +106,7 @@
     </div>
     <QuickLook />
   {/if}
+  {#if compose.place === 'inline' || compose.place === 'panel'}<DropZone />{/if}
 </article>
 
 <style>

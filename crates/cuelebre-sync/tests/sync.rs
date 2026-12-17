@@ -373,7 +373,10 @@ async fn a_sent_reply_lands_in_sent_and_joins_its_thread() {
     let sent = send(&smtp_config(&user, Security::StartTls), &reply)
         .await
         .unwrap();
-    session.append("Sent", &sent.raw, true).await.unwrap();
+    session
+        .append("Sent", &sent.raw, &["\\Seen"])
+        .await
+        .unwrap();
     let report = sync_session(&mut session, &mut store, &user).await.unwrap();
     session.logout().await.unwrap();
     assert_eq!(report.added(), 1);
@@ -861,4 +864,135 @@ async fn a_message_can_be_fetched_whole_without_marking_it_seen() {
     assert_eq!(contents, cuelebre_core::mime::attachment_contents(&raw));
     assert!(!contents.is_empty());
     assert!(!server_flags(&user, "INBOX", 1).contains("\\Seen"));
+}
+
+/// Lo que hay en la carpeta de borradores del servidor, visto por otro cliente.
+fn server_drafts(user: &str) -> Vec<String> {
+    let mut imap = Imap::login(user).unwrap();
+    imap.command("SELECT Drafts").unwrap();
+    let listed = imap
+        .command("UID FETCH 1:* (FLAGS BODY.PEEK[])")
+        .unwrap()
+        .join("\n");
+    listed
+        .split(" FETCH (")
+        .skip(1)
+        .map(str::to_owned)
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn a_draft_is_uploaded_replaced_and_discarded() {
+    use cuelebre_core::{DraftContent, NewAttachment};
+
+    let user = unique_user("borrador");
+    Imap::login(&user).unwrap();
+    let settings = config(&user, Security::Tls);
+    let mut store = store_for(&user);
+    sync_account(&settings, &mut store, &user).await.unwrap();
+
+    let written = |text: &str| DraftContent {
+        // La segunda dirección está a medio escribir: no debe estorbar.
+        to: vec![address("bea@cuelebre.test"), address("car")],
+        bcc: vec![address("oculto@cuelebre.test")],
+        subject: "Plan".into(),
+        text: text.into(),
+        ..DraftContent::default()
+    };
+    let id = store
+        .save_draft(None, &user, &written("primera versión"))
+        .unwrap();
+    store
+        .add_draft_attachment(
+            id,
+            &NewAttachment {
+                filename: "plan.txt".into(),
+                content_type: "text/plain".into(),
+                data: b"contenido".to_vec(),
+            },
+        )
+        .unwrap();
+
+    // Mientras se escribe, el servidor no se entera.
+    sync_account(&settings, &mut store, &user).await.unwrap();
+    assert!(server_drafts(&user).is_empty());
+
+    store.release_draft(id).unwrap();
+    sync_account(&settings, &mut store, &user).await.unwrap();
+    let uploaded = server_drafts(&user);
+    assert_eq!(uploaded.len(), 1);
+    for expected in ["\\Draft", "bea@cuelebre.test", "oculto@", "plan.txt"] {
+        assert!(
+            uploaded[0].contains(expected),
+            "{expected}: {}",
+            uploaded[0]
+        );
+    }
+    let folder = store.folder_by_path(&user, "Drafts").unwrap().unwrap();
+    let message = store.messages(folder.id, 10, 0).unwrap().remove(0);
+    assert!(message.flags.draft && message.has_attachments);
+    assert_eq!(store.draft_of_message(message.id).unwrap(), Some(id));
+
+    // Una versión nueva sustituye a la anterior. Al no estar abierto, la copia
+    // del servidor basta.
+    store
+        .save_draft(Some(id), &user, &written("segunda"))
+        .unwrap();
+    store.close_draft(id).unwrap();
+    sync_account(&settings, &mut store, &user).await.unwrap();
+    assert_eq!(server_drafts(&user).len(), 1);
+    assert_eq!(store.message_count(folder.id).unwrap(), 1);
+    assert_eq!(
+        store.messages(folder.id, 1, 0).unwrap()[0].snippet,
+        "segunda"
+    );
+    assert!(store.draft(id).unwrap().is_none());
+
+    // Reabierto desde el servidor y descartado, desaparece de los dos sitios.
+    let summary = store.messages(folder.id, 1, 0).unwrap().remove(0);
+    let message_id = store.reply_context(summary.id).unwrap().unwrap().message_id;
+    let id = store
+        .import_draft(&user, &written("segunda"), &[], message_id.as_deref())
+        .unwrap();
+    store.discard_draft(id).unwrap();
+    assert_eq!(store.message_count(folder.id).unwrap(), 0);
+    sync_account(&settings, &mut store, &user).await.unwrap();
+    assert!(server_drafts(&user).is_empty());
+    assert!(store.draft(id).unwrap().is_none());
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn deleting_by_message_id_touches_nothing_else() {
+    let user = unique_user("porid");
+    seed(&user);
+    let message = |id: &str| format!("Message-ID: <{id}>\r\nFrom: a@x.test\r\n\r\nhola\r\n");
+    let mut imap = Imap::login(&user).unwrap();
+    for id in ["uno@x.test", "dos@x.test"] {
+        imap.append("Drafts", "", None, message(id).as_bytes())
+            .unwrap();
+    }
+    let mut session = ImapSession::connect(&config(&user, Security::Tls))
+        .await
+        .unwrap();
+    for harmless in ["", "nadie@x.test", "x\" ALL \"", "a b"] {
+        session
+            .delete_by_message_id("Drafts", harmless, None)
+            .await
+            .unwrap();
+    }
+    assert_eq!(imap.message_count("Drafts").unwrap(), 2);
+    session
+        .delete_by_message_id("Drafts", "uno@x.test", None)
+        .await
+        .unwrap();
+    assert_eq!(imap.message_count("Drafts").unwrap(), 1);
+    // Como en Gmail: pasando por la papelera, sin dejar rastro en ella.
+    session
+        .delete_by_message_id("Drafts", "dos@x.test", Some("Trash"))
+        .await
+        .unwrap();
+    assert_eq!(imap.message_count("Drafts").unwrap(), 0);
+    assert_eq!(imap.message_count("Trash").unwrap(), 0);
 }

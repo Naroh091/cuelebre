@@ -53,6 +53,8 @@ export type Message = {
   /** A quién pidió el remitente que se responda; normalmente vacío. */
   replyTo: Address[];
   flags: Flags;
+  /** Borrador de este equipo del que el mensaje es una copia, si lo hay. */
+  draftId: number | null;
   attachments: Attachment[];
   text: string | null;
   html: string | null;
@@ -62,9 +64,11 @@ export type SyncState = 'syncing' | 'idle' | 'offline' | 'error';
 export type SyncProgress = { folder: string | null; folderNumber: number; folderCount: number; folderDone: number; folderTotal: number; added: number };
 export type SyncStatus = { accountId: string; state: SyncState; message: string | null; lastSync: number | null; progress: SyncProgress | null };
 export type Mark = 'seen' | 'flagged';
-/** Mensaje por enviar. Solo texto plano; el remitente lo pone el núcleo (la cuenta). */
-export type Draft = {
+export type DraftMode = 'new' | 'reply' | 'replyAll' | 'forward';
+/** Lo escrito en el redactor. Solo texto plano; el remitente lo pone el núcleo (la cuenta). */
+export type DraftInput = {
   accountId: string;
+  mode: DraftMode;
   to: Address[];
   cc: Address[];
   bcc: Address[];
@@ -73,6 +77,9 @@ export type Draft = {
   /** `id` del mensaje al que se responde (el núcleo pone las cabeceras del hilo); nulo en mensajes nuevos y reenvíos. */
   replyToMessageId: number | null;
 };
+export type DraftFile = { id: number; filename: string; contentType: string; size: number };
+/** Un borrador guardado. `formatted`: trae formato de otro programa, que aquí se perdería al cambiarlo. */
+export type SavedDraft = Omit<DraftInput, 'replyToMessageId'> & { id: number; files: DraftFile[]; updatedAt: number; formatted: boolean };
 export type SendResult = { warning: string | null };
 export type SyncedEvent = { accountId: string; added: number; removed: number; flagsUpdated: number };
 
@@ -98,8 +105,28 @@ export interface Backend {
   addGmailAccount(): Promise<Account>;
   /** Quita la cuenta de este equipo (correo guardado y credenciales); no borra nada en el servidor. */
   removeAccount(accountId: string): Promise<void>;
+  /** Borradores que todavía no están en la carpeta del servidor. */
+  listLocalDrafts(accountId: string): Promise<SavedDraft[]>;
+  /** Guarda en este equipo. Devuelve el identificador, que cambia si el borrador pasa a otra cuenta. */
+  saveDraft(draftId: number | null, draft: DraftInput): Promise<number>;
+  /** Abre para editarlo un borrador de la carpeta del servidor. */
+  openDraft(messageId: number): Promise<SavedDraft>;
+  /** Vuelve a abrir un borrador de este equipo. */
+  resumeDraft(draftId: number): Promise<SavedDraft>;
+  /** Sube al servidor lo guardado, sin dejar de escribir. */
+  releaseDraft(draftId: number): Promise<void>;
+  /** Deja de escribir y conserva el borrador. */
+  closeDraft(draftId: number): Promise<void>;
+  /** Lo borra de este equipo y del servidor. */
+  discardDraft(draftId: number): Promise<void>;
+  attachFile(draftId: number, file: File): Promise<DraftFile>;
+  /** Añade los adjuntos de otro mensaje (para reenviarlo). */
+  attachFromMessage(draftId: number, messageId: number): Promise<DraftFile[]>;
+  detachFile(draftId: number, fileId: number): Promise<void>;
   /** Rechaza con un texto en español si no se envió nada. Si resuelve con `warning`, el mensaje sí salió. */
-  sendMessage(draft: Draft): Promise<SendResult>;
+  sendDraft(draftId: number): Promise<SendResult>;
+  /** Personas conocidas que encajan con lo escrito, de más a menos probable. */
+  suggestAddresses(text: string, limit: number): Promise<Address[]>;
   /** Contenido de un adjunto. La primera vez se pide al servidor. */
   attachmentData(messageId: number, index: number): Promise<ArrayBuffer>;
   /** Guarda el adjunto en Descargas y devuelve el nombre que le ha puesto. */
@@ -131,7 +158,22 @@ async function tauriBackend(): Promise<Backend> {
     canAddGmailAccount: () => invoke<boolean>('can_add_gmail_account'),
     addGmailAccount: () => invoke<Account>('add_gmail_account'),
     removeAccount: (accountId) => invoke<void>('remove_account', { accountId }),
-    sendMessage: (draft) => invoke<SendResult>('send_message', { draft }),
+    listLocalDrafts: (accountId) => invoke<SavedDraft[]>('list_local_drafts', { accountId }),
+    saveDraft: (draftId, draft) => invoke<number>('save_draft', { draftId, draft }),
+    openDraft: (messageId) => invoke<SavedDraft>('open_draft', { messageId }),
+    resumeDraft: (draftId) => invoke<SavedDraft>('resume_draft', { draftId }),
+    releaseDraft: (draftId) => invoke<void>('release_draft', { draftId }),
+    closeDraft: (draftId) => invoke<void>('close_draft', { draftId }),
+    discardDraft: (draftId) => invoke<void>('discard_draft', { draftId }),
+    // El contenido viaja en bruto; las cabeceras solo admiten ASCII, y URLSearchParams lo garantiza.
+    attachFile: async (draftId, file) =>
+      invoke<DraftFile>('attach_file', await file.arrayBuffer(), {
+        headers: { 'x-file': new URLSearchParams({ draft: String(draftId), name: file.name, type: file.type }).toString() },
+      }),
+    attachFromMessage: (draftId, messageId) => invoke<DraftFile[]>('attach_from_message', { draftId, messageId }),
+    detachFile: (draftId, fileId) => invoke<void>('detach_file', { draftId, fileId }),
+    sendDraft: (draftId) => invoke<SendResult>('send_draft', { draftId }),
+    suggestAddresses: (text, limit) => invoke<Address[]>('suggest_addresses', { text, limit }),
     attachmentData: (messageId, index) => invoke<ArrayBuffer>('attachment_data', { messageId, index }),
     saveAttachment: (messageId, index) => invoke<string>('save_attachment', { messageId, index }),
     openAttachment: (messageId, index) => invoke<void>('open_attachment', { messageId, index }),

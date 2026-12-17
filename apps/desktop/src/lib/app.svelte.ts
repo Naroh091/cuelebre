@@ -2,7 +2,7 @@
 // La interfaz no guarda datos por su cuenta: pinta lo que devuelve el núcleo, aplica cada acción al momento
 // (optimista) y recarga cuando llega el aviso de sincronización.
 import { SvelteSet } from 'svelte/reactivity';
-import { api, errorText, type Account, type Address, type Attachment, type Backend, type Draft, type SendResult, type Folder, type FolderRole, type Message, type SyncStatus, type Thread } from './api';
+import { api, errorText, type Account, type Address, type Attachment, type Backend, type Folder, type FolderRole, type Message, type SavedDraft, type SyncStatus, type Thread } from './api';
 import { folderName, sortFolders } from './format';
 import { ui } from './ui.svelte';
 
@@ -40,6 +40,9 @@ class AppState {
   /** Fila con el cursor del teclado y conversación abierta en la lectura (claves de `threadKey`). */
   cursorKey = $state<string | null>(null);
   openKey = $state<string | null>(null);
+
+  /** Borradores de todas las cuentas que aún no están en la carpeta del servidor. */
+  localDrafts = $state<SavedDraft[]>([]);
 
   messages = $state<Message[]>([]);
   messagesLoading = $state(false);
@@ -83,6 +86,9 @@ class AppState {
     if (v.kind !== 'folder' || v.accountId === null) return null;
     return v.folderId === null ? this.roleFolder(v.accountId, 'inbox') : (this.folders[v.accountId]?.find((f) => f.id === v.folderId) ?? null);
   });
+
+  /** Los que tocan en la lista que se está mirando. */
+  shownDrafts = $derived(this.viewFolder?.role === 'drafts' ? this.localDrafts.filter((d) => d.accountId === this.viewFolder?.accountId) : []);
 
   title = $derived.by(() => {
     const v = this.view;
@@ -128,6 +134,7 @@ class AppState {
     const folders: Record<string, Folder[]> = {};
     this.accounts.forEach((a, i) => (folders[a.id] = lists[i] ?? []));
     this.folders = folders;
+    this.localDrafts = (await Promise.all(this.accounts.map((a) => this.#api.listLocalDrafts(a.id)))).flat();
     const status: Record<string, SyncStatus> = {};
     for (const s of await this.#api.syncStatus()) status[s.accountId] = s;
     this.status = status;
@@ -144,6 +151,8 @@ class AppState {
     if (!this.accounts.some((a) => a.id === accountId)) return;
     try {
       this.folders[accountId] = await this.#api.listFolders(accountId);
+      const drafts = await this.#api.listLocalDrafts(accountId);
+      this.localDrafts = [...this.localDrafts.filter((d) => d.accountId !== accountId), ...drafts];
       await this.loadList(true);
       const t = this.openThread;
       // Si se está abriendo, esa carga ya traerá lo nuevo.
@@ -590,11 +599,6 @@ class AppState {
     } catch (e) {
       await this.#failed(e, t.accountId);
     }
-  }
-
-  /** Envía un mensaje. Si rechaza, no se envió nada y quien llama conserva el texto. */
-  send(draft: Draft): Promise<SendResult> {
-    return this.#api.sendMessage(draft);
   }
 
   // ---------- Adjuntos ----------

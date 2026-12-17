@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use cuelebre_core::store::{Folder, MessageDetail, ThreadSummary};
 use cuelebre_core::{Address, FolderRole, Mark, MessageFlags, Store, TaskKind};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::State;
 
 use crate::AppState;
@@ -99,6 +99,8 @@ pub struct MessageView {
     cc: Vec<Address>,
     reply_to: Vec<Address>,
     flags: MessageFlags,
+    /// Borrador de este equipo del que el mensaje es una copia, si lo hay.
+    draft_id: Option<i64>,
     attachments: Vec<AttachmentView>,
     text: Option<String>,
     html: Option<String>,
@@ -130,11 +132,21 @@ fn thread_views(
     account_id: &str,
     threads: Vec<ThreadSummary>,
 ) -> Result<Vec<ThreadView>, cuelebre_core::StoreError> {
+    let own = store.account(account_id)?.map(|account| account.email);
     threads
         .into_iter()
         .map(|thread| {
+            // De lo que solo ha escrito el usuario interesa a quién va.
+            let mut participants = store.thread_participants(thread.id)?;
+            let is_own = |address: &Address| {
+                own.as_ref()
+                    .is_some_and(|own| own.eq_ignore_ascii_case(&address.email))
+            };
+            if participants.iter().all(is_own) {
+                participants.extend(store.thread_recipients(thread.id)?);
+            }
             Ok(ThreadView {
-                participants: store.thread_participants(thread.id)?,
+                participants,
                 id: thread.id,
                 account_id: account_id.to_owned(),
                 subject: thread.subject,
@@ -150,8 +162,12 @@ fn thread_views(
         .collect()
 }
 
-fn message_view(detail: MessageDetail) -> MessageView {
-    MessageView {
+fn message_view(
+    store: &Store,
+    detail: MessageDetail,
+) -> Result<MessageView, cuelebre_core::StoreError> {
+    Ok(MessageView {
+        draft_id: store.draft_of_message(detail.summary.id)?,
         id: detail.summary.id,
         folder_id: detail.summary.folder_id,
         uid: detail.summary.uid,
@@ -177,7 +193,7 @@ fn message_view(detail: MessageDetail) -> MessageView {
             .collect(),
         text: detail.text,
         html: detail.html,
-    }
+    })
 }
 
 #[tauri::command(async)]
@@ -233,11 +249,11 @@ pub fn get_thread(
     folder_id: Option<i64>,
 ) -> CommandResult<Vec<MessageView>> {
     with_store(&state, |store| {
-        Ok(store
+        store
             .thread_details(thread_id, folder_id)?
             .into_iter()
-            .map(message_view)
-            .collect())
+            .map(|detail| message_view(store, detail))
+            .collect()
     })
 }
 
@@ -441,46 +457,6 @@ pub fn report_ui_error(message: String) {
     eprintln!("[interfaz] {line}");
 }
 
-/// Un mensaje escrito en la interfaz, listo para enviar.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Draft {
-    account_id: String,
-    to: Vec<Address>,
-    #[serde(default)]
-    cc: Vec<Address>,
-    #[serde(default)]
-    bcc: Vec<Address>,
-    subject: String,
-    text: String,
-    /// Mensaje al que se responde, si es una respuesta.
-    reply_to_message_id: Option<i64>,
-}
-
-/// Qué pasó con un envío que sí salió.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SendReport {
-    /// Aviso para el usuario: el mensaje se envió, pero algo secundario falló.
-    warning: Option<String>,
-}
-
-/// Verdadero si el texto tiene forma de dirección de correo. No es una
-/// validación completa: evita los envíos que el servidor rechazaría seguro.
-fn looks_like_email(text: &str) -> bool {
-    match text.split_once('@') {
-        Some((user, domain)) => {
-            !user.is_empty()
-                && domain.contains('.')
-                && !domain.starts_with('.')
-                && !domain.ends_with('.')
-                && !text
-                    .contains(|c: char| c.is_whitespace() || c.is_control() || "<>,;".contains(c))
-        }
-        None => false,
-    }
-}
-
 /// Ajustes y credenciales al día para conectar con los servidores de una cuenta.
 pub async fn connection(
     state: &State<'_, AppState>,
@@ -504,116 +480,4 @@ pub async fn connection(
     .await
     .map_err(text)?;
     Ok((settings, auth))
-}
-
-/// Envía un mensaje y guarda su copia en «Enviados».
-///
-/// Si el envío falla no se ha enviado nada y se devuelve el motivo. Si el
-/// envío sale pero la copia no se puede guardar, se avisa sin dar error.
-#[tauri::command]
-pub async fn send_message(state: State<'_, AppState>, draft: Draft) -> CommandResult<SendReport> {
-    use cuelebre_sync::imap::ImapSession;
-    use cuelebre_sync::smtp::{OutgoingMessage, send};
-
-    let recipients = draft.to.iter().chain(&draft.cc).chain(&draft.bcc);
-    if let Some(bad) = recipients
-        .clone()
-        .find(|address| !looks_like_email(&address.email))
-    {
-        return Err(format!(
-            "«{}» no es una dirección de correo válida",
-            bad.email
-        ));
-    }
-    if recipients.count() == 0 {
-        return Err("el mensaje no tiene destinatarios".into());
-    }
-
-    // Todo lo que sale de la base de datos se lee antes de esperar a la red.
-    let (account, reply, sent_folder) = with_store(&state, |store| {
-        let account = store.account(&draft.account_id)?;
-        let reply = match draft.reply_to_message_id {
-            Some(id) => store.reply_context(id)?,
-            None => None,
-        };
-        let sent_folder = store
-            .folders(&draft.account_id)?
-            .into_iter()
-            .find(|folder| folder.role == Some(FolderRole::Sent))
-            .map(|folder| folder.path);
-        Ok((account, reply, sent_folder))
-    })?;
-    let account = account.ok_or("la cuenta ya no existe")?;
-    // Una respuesta solo puede referirse a un mensaje de la misma cuenta.
-    let reply = reply.filter(|context| context.account_id == account.id);
-
-    let (settings, auth) = connection(&state, &account.id).await?;
-
-    let message = OutgoingMessage {
-        from: Some(Address {
-            name: Some(account.display_name.clone())
-                .filter(|name| !name.is_empty() && *name != account.email),
-            email: account.email.clone(),
-        }),
-        to: draft.to,
-        cc: draft.cc,
-        bcc: draft.bcc,
-        subject: draft.subject,
-        text: draft.text,
-        in_reply_to: reply
-            .as_ref()
-            .and_then(|context| context.message_id.clone()),
-        references: reply.map(|context| context.references).unwrap_or_default(),
-        ..OutgoingMessage::default()
-    };
-    let sent = send(&settings.smtp_config(auth.clone()), &message)
-        .await
-        .map_err(|error| format!("no se pudo enviar: {error}"))?;
-
-    // Gmail guarda él solo la copia de lo que se envía por su SMTP.
-    let mut warning = None;
-    if account.provider != "gmail" {
-        let saved = match sent_folder {
-            Some(folder) => async {
-                let mut session = ImapSession::connect(&settings.imap_config(auth)).await?;
-                session.append(&folder, &sent.raw, true).await?;
-                session.logout().await
-            }
-            .await
-            .map_err(text),
-            None => Err("la cuenta no tiene carpeta de enviados".to_owned()),
-        };
-        if let Err(error) = saved {
-            warning = Some(format!(
-                "El mensaje se envió, pero no se pudo guardar la copia en «Enviados»: {error}"
-            ));
-        }
-    }
-    state.status.wake(&account.id);
-    Ok(SendReport { warning })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::looks_like_email;
-
-    #[test]
-    fn obviously_wrong_addresses_are_refused() {
-        assert!(looks_like_email("ana@cuelebre.test"));
-        assert!(looks_like_email("ana.perez+x@correo.example.org"));
-        for bad in [
-            "",
-            "ana",
-            "@x.test",
-            "ana@",
-            "ana@local",
-            "ana @x.test",
-            "ana@x.test, otro@x.test",
-            "ana@x.test\r\nBcc: z@x.test",
-            "<ana@x.test>",
-            "ana@.test",
-        ] {
-            assert!(!looks_like_email(bad), "{bad:?}");
-        }
-    }
 }

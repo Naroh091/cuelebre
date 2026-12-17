@@ -43,6 +43,7 @@
         <span class="to">{m.snippet}</span>
       {/if}
     </span>
+    {#if m.flags.draft}<span class="dr">Borrador</span>{/if}
     {#if !m.flags.seen}<i class="ud" title="No leído"></i>{/if}
     <time datetime={m.date === null ? undefined : new Date(m.date * 1000).toISOString()} title={fullTime(m.date)}>{msgTime(m.date)}</time>
   </button>
@@ -50,10 +51,14 @@
     <div class="mb">
       {#if files.length}<Attachments message={m} {files} />{/if}
       <MessageBody message={m} />
-      <div class="acts" role="group" aria-label={`Responder al mensaje de ${fromName}`}>
-        <button onclick={() => respond('reply')}><Icon name="reply" size={14} /> Responder</button>
-        {#if m.to.length + m.cc.length > 1}<button onclick={() => respond('replyAll')}><Icon name="replyall" size={14} /> A todos</button>{/if}
-        <button onclick={() => respond('forward')}><Icon name="forward" size={14} /> Reenviar</button>
+      <div class="acts" role="group" aria-label={m.flags.draft ? 'Borrador' : `Responder al mensaje de ${fromName}`}>
+        {#if m.flags.draft}
+          <button onclick={() => compose.edit(m)} disabled={compose.opening}><Icon name="draft" size={14} /> Seguir escribiendo</button>
+        {:else}
+          <button onclick={() => respond('reply')}><Icon name="reply" size={14} /> Responder</button>
+          {#if m.to.length + m.cc.length > 1}<button onclick={() => respond('replyAll')}><Icon name="replyall" size={14} /> A todos</button>{/if}
+          <button onclick={() => respond('forward')}><Icon name="forward" size={14} /> Reenviar</button>
+        {/if}
       </div>
     </div>
   {/if}
@@ -121,6 +126,11 @@
     color: var(--mut);
     font-size: 12px;
     white-space: nowrap;
+  }
+  .dr {
+    flex: none;
+    color: var(--acc-text);
+    font-size: 12.5px;
   }
   .ud {
     width: 7px;

@@ -12,6 +12,23 @@ pub struct Address {
     pub email: String,
 }
 
+impl Address {
+    /// Verdadero si tiene forma de dirección de correo. No es una validación
+    /// completa: evita los envíos que el servidor rechazaría seguro.
+    pub fn looks_valid(&self) -> bool {
+        let Some((user, domain)) = self.email.split_once('@') else {
+            return false;
+        };
+        !user.is_empty()
+            && domain.contains('.')
+            && !domain.starts_with('.')
+            && !domain.ends_with('.')
+            && !self
+                .email
+                .contains(|c: char| c.is_whitespace() || c.is_control() || "<>,;".contains(c))
+    }
+}
+
 /// Papel de una carpeta, según SPECIAL-USE (RFC 6154) o su nombre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -69,4 +86,36 @@ pub struct MessageFlags {
     pub answered: bool,
     pub draft: bool,
     pub deleted: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Address;
+
+    #[test]
+    fn obviously_wrong_addresses_are_refused() {
+        let valid = |email: &str| {
+            Address {
+                name: None,
+                email: email.to_owned(),
+            }
+            .looks_valid()
+        };
+        assert!(valid("ana@cuelebre.test"));
+        assert!(valid("ana.perez+x@correo.example.org"));
+        for bad in [
+            "",
+            "ana",
+            "@x.test",
+            "ana@",
+            "ana@local",
+            "ana @x.test",
+            "ana@x.test, otro@x.test",
+            "ana@x.test\r\nBcc: z@x.test",
+            "<ana@x.test>",
+            "ana@.test",
+        ] {
+            assert!(!valid(bad), "{bad:?}");
+        }
+    }
 }

@@ -2,12 +2,15 @@
 
 //! Núcleo de Cuelebre: modelo de datos, lectura de mensajes y almacenamiento.
 
+mod correspondent;
+pub mod draft;
 pub mod mime;
 pub mod model;
 mod snapshot;
 pub mod store;
 pub mod task;
 
+pub use draft::{Draft, DraftAttachment, DraftContent, DraftMode, NewAttachment, RemoteDraft};
 pub use model::{Address, FolderRole, MessageFlags};
 pub use store::{Account, Store, StoreError};
 pub use task::{Mark, Task, TaskKind, TaskState};

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Lista de conversaciones. Carga por páginas al acercarse al final; no está virtualizada.
   import { app, threadKey } from '../lib/app.svelte';
+  import DraftRow from './DraftRow.svelte';
   import Icon from './Icon.svelte';
   import ThreadRow from './ThreadRow.svelte';
 
@@ -47,7 +48,7 @@
         <p>{app.listError}</p>
         <p><button class="btn sm" onclick={() => app.loadList()}>Reintentar</button></p>
       </div>
-    {:else if !count}
+    {:else if !count && !app.shownDrafts.length}
       <div class="empty">
         {#if app.view.kind === 'search'}
           <p><b>Nada coincide con tu búsqueda.</b></p>
@@ -61,6 +62,7 @@
         {/if}
       </div>
     {:else}
+      {#each app.shownDrafts as d (d.id)}<DraftRow draft={d} />{/each}
       {#each app.threads as t (threadKey(t))}
         <ThreadRow thread={t} open={threadKey(t) === app.openKey} cursor={threadKey(t) === app.cursorKey} {showAccount} />
       {/each}

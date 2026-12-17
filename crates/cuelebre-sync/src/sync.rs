@@ -362,6 +362,7 @@ pub async fn sync_session_reporting(
 ) -> Result<AccountReport> {
     // Primero lo pendiente del usuario, para comparar después con un servidor al día.
     let tasks = crate::tasks::run_due_tasks(session, store, account_id).await?;
+    crate::drafts::run_due_drafts(session, store, account_id).await?;
     let folders_before = store.folders(account_id)?.len();
     let folders_removed = sync_folder_list(session, store, account_id).await?;
     let mut report = AccountReport {
@@ -389,6 +390,7 @@ pub async fn sync_session_reporting(
         // mientras tanto se envía entre carpeta y carpeta.
         if index > 0 {
             let tasks = crate::tasks::run_due_tasks(session, store, account_id).await?;
+            crate::drafts::run_due_drafts(session, store, account_id).await?;
             report.tasks.done += tasks.done;
             report.tasks.failed += tasks.failed;
         }
@@ -408,6 +410,8 @@ pub async fn sync_session_reporting(
                 .await?;
         report.folders.push(folder_report);
     }
+    // Los borradores que ya han vuelto con su carpeta no hacen falta dos veces.
+    store.remove_finished_drafts()?;
     Ok(report)
 }
 

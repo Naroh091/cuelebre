@@ -9,8 +9,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use cuelebre_core::mime;
 use cuelebre_core::store::{MessageSource, StoredAttachment};
+use cuelebre_core::{NewAttachment, mime};
 use cuelebre_sync::account::open_in_browser;
 use cuelebre_sync::imap::ImapSession;
 use tauri::{AppHandle, Manager, State};
@@ -31,7 +31,7 @@ const OPENABLE: &[&str] = &[
 
 /// Nombre seguro para guardar un adjunto: sin rutas, caracteres de control ni
 /// marcas de dirección de texto, que sirven para disfrazar la extensión.
-fn safe_name(name: Option<&str>) -> String {
+pub fn safe_name(name: Option<&str>) -> String {
     let cleaned: String = name
         .unwrap_or_default()
         .chars()
@@ -165,6 +165,31 @@ async fn download(
         std::fs::rename(&partial, dir.join(index.to_string())).map_err(text)?;
     }
     Ok(())
+}
+
+/// Todos los adjuntos de un mensaje con su contenido, para ponerlos en un
+/// borrador. Con `skip_inline` se dejan fuera las imágenes del propio texto.
+pub async fn contents(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    message_id: i64,
+    skip_inline: bool,
+) -> CommandResult<Vec<NewAttachment>> {
+    let source = with_store(state, |store| store.message_source(message_id))?
+        .ok_or("el mensaje ya no está en este equipo")?;
+    let mut contents = Vec::new();
+    for attachment in source.attachments {
+        if skip_inline && attachment.inline {
+            continue;
+        }
+        let (path, attachment) = cached(app, state, message_id, attachment.part_index).await?;
+        contents.push(NewAttachment {
+            filename: safe_name(attachment.filename.as_deref()),
+            content_type: attachment.content_type,
+            data: std::fs::read(path).map_err(text)?,
+        });
+    }
+    Ok(contents)
 }
 
 /// Contenido de un adjunto, en bruto, para dibujar su vista previa.

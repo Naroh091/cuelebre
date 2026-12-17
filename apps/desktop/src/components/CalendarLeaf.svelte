@@ -18,7 +18,8 @@
     if (app.inboxUnread > 0) out.push({ n: app.inboxUnread, label: 'sin leer', go: () => app.go({ kind: 'folder', accountId: null, folderId: null }) });
     for (const a of app.accounts) {
       const d = app.roleFolder(a.id, 'drafts');
-      if (d && d.total > 0 && out.length < 2) out.push({ n: d.total, label: d.total === 1 ? 'borrador' : 'borradores', go: () => app.go({ kind: 'folder', accountId: a.id, folderId: d.id }) });
+      const n = (d?.total ?? 0) + app.localDrafts.filter((x) => x.accountId === a.id).length;
+      if (d && n > 0 && out.length < 2) out.push({ n, label: n === 1 ? 'borrador' : 'borradores', go: () => app.go({ kind: 'folder', accountId: a.id, folderId: d.id }) });
     }
     return out;
   });

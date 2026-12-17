@@ -2,6 +2,7 @@
   // Fila plana de una conversación: avatar, participantes, asunto, extracto y marcas.
   import { app } from '../lib/app.svelte';
   import type { Thread } from '../lib/api';
+  import { compose } from '../lib/compose.svelte';
   import { accountColor, addrName, initials, relTime, shortName } from '../lib/format';
   import { swipe } from '../lib/swipe';
   import Icon from './Icon.svelte';
@@ -24,12 +25,18 @@
       .join(', '),
   );
 
+  function show() {
+    // Puede estar ya abierta, debajo de lo que se está escribiendo.
+    if (open) compose.park();
+    void app.open(t);
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       e.stopPropagation();
-      void app.open(t);
+      show();
     }
   }
 </script>
@@ -45,7 +52,7 @@
   aria-label={label}
   tabindex={cursor || open ? 0 : -1}
   data-cursor={cursor ? '' : undefined}
-  onclick={() => app.open(t)}
+  onclick={show}
   onkeydown={onKey}
   onfocus={() => (app.cursorKey = `${t.accountId}:${t.id}`)}
 >

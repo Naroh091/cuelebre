@@ -70,6 +70,12 @@
     setWidth(listWidth + (e.key === 'ArrowLeft' ? -16 : 16));
   }
 
+  function refuseFiles(e: DragEvent) {
+    if (!e.dataTransfer?.types.includes('Files') || e.defaultPrevented) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'none';
+  }
+
   function onKey(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -126,6 +132,11 @@
         break;
       case 'Enter':
         if (onControl || !app.cursorThread) return;
+        // Intro sobre un borrador ya abierto sigue escribiéndolo.
+        if (app.openKey === app.cursorKey && app.messages.length && app.messages.every((m) => m.flags.draft)) {
+          void compose.edit(app.messages[app.messages.length - 1]!);
+          break;
+        }
         void app.open(app.cursorThread);
         break;
       case 'f':
@@ -158,7 +169,8 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<!-- Un fichero soltado fuera del redactor no debe hacer nada: sin esto, la ventana intentaría abrirlo. -->
+<svelte:window onkeydown={onKey} onblur={() => compose.flush()} ondragover={refuseFiles} ondrop={refuseFiles} />
 
 <div class="app">
   <Scene />
@@ -182,7 +194,8 @@
             <Icon name="inbox" />
             <h1 title={app.title}>{app.title}</h1>
             {#if !app.loading && !app.listError}
-              <span class="tcount" title={`${app.threads.length} ${app.threads.length === 1 ? 'conversación cargada' : 'conversaciones cargadas'}`}>{app.threads.length}{app.hasMore ? '+' : ''}</span>
+              {@const n = app.threads.length + app.shownDrafts.length}
+              <span class="tcount" title={`${n} ${n === 1 ? 'conversación cargada' : 'conversaciones cargadas'}`}>{n}{app.hasMore ? '+' : ''}</span>
             {/if}
             {#if app.view.kind === 'search'}
               <button class="ib" onclick={() => app.go({ kind: 'folder', accountId: null, folderId: null })} aria-label="Cerrar la búsqueda y volver a la bandeja" title="Cerrar la búsqueda"><Icon name="x" size={14} /></button>

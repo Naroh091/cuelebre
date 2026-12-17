@@ -455,10 +455,56 @@ impl ImapSession {
     }
 
     /// Guarda un mensaje completo en una carpeta, por ejemplo la copia de un
-    /// envío en «Enviados». `seen` lo deja marcado como leído.
-    pub async fn append(&mut self, folder: &str, raw: &[u8], seen: bool) -> Result<()> {
-        let flags = seen.then_some("(\\Seen)");
-        Ok(self.session.append(folder, flags, None, raw).await?)
+    /// envío en «Enviados», con las marcas indicadas (`\\Seen`, `\\Draft`…).
+    pub async fn append(&mut self, folder: &str, raw: &[u8], flags: &[&str]) -> Result<()> {
+        let flags = (!flags.is_empty()).then(|| format!("({})", flags.join(" ")));
+        Ok(self
+            .session
+            .append(folder, flags.as_deref(), None, raw)
+            .await?)
+    }
+
+    /// Borra del todo los mensajes de una carpeta con ese `Message-ID`.
+    ///
+    /// En Gmail, borrar en una carpeta solo quita su etiqueta y el mensaje
+    /// queda en «Todos». Allí hay que llevarlo a la papelera, `gmail_trash`, y
+    /// borrarlo en ella.
+    pub async fn delete_by_message_id(
+        &mut self,
+        folder: &str,
+        message_id: &str,
+        gmail_trash: Option<&str>,
+    ) -> Result<()> {
+        let found = self.find_by_message_id(folder, message_id).await?;
+        match gmail_trash {
+            Some(trash) if trash != folder => {
+                self.move_messages(folder, &found, trash).await?;
+                // También si no estaba en la carpeta: un intento anterior pudo
+                // cortarse después de moverlo.
+                let moved = self.find_by_message_id(trash, message_id).await?;
+                self.delete_messages(trash, &moved).await
+            }
+            _ => self.delete_messages(folder, &found).await,
+        }
+    }
+
+    /// UID de los mensajes de una carpeta con ese `Message-ID`.
+    async fn find_by_message_id(&mut self, folder: &str, message_id: &str) -> Result<Vec<u32>> {
+        // El identificador puede venir de un mensaje ajeno: no se deja pasar
+        // nada que pudiera salirse de las comillas.
+        let safe = !message_id.is_empty()
+            && message_id
+                .chars()
+                .all(|c| c.is_ascii_graphic() && !matches!(c, '"' | '\\'));
+        if !safe {
+            return Ok(Vec::new());
+        }
+        self.session.examine(folder).await?;
+        let found = self
+            .session
+            .uid_search(format!("HEADER Message-ID \"<{message_id}>\""))
+            .await?;
+        Ok(found.into_iter().collect())
     }
 
     /// Añade o quita una marca (`\\Seen`, `\\Flagged`...) a varios mensajes.

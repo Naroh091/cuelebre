@@ -51,7 +51,7 @@ pub fn retry_delay(attempts: u32) -> Duration {
 }
 
 /// Verdadero si el servidor entendió la orden y la rechazó: repetirla no sirve.
-fn is_rejection(error: &SyncError) -> bool {
+pub(crate) fn is_rejection(error: &SyncError) -> bool {
     use async_imap::error::Error;
     matches!(
         error,

@@ -2,15 +2,18 @@
 // Mismas personas y conversaciones que la maqueta, en dos cuentas. Las acciones modifican este estado.
 // Parámetros de la URL: ?vacio=1 (ninguna cuenta), ?muchos=1 (bandeja larga para probar la carga por páginas),
 // ?sinoauth=1 (como si faltaran los datos de la aplicación de Google), ?oauthfalla=1 (añadir cuenta falla),
-// ?enviofalla=1 (enviar rechaza), ?envioaviso=1 (enviar resuelve con un aviso).
+// ?enviofalla=1 (enviar rechaza), ?envioaviso=1 (enviar resuelve con un aviso), ?guardarfalla=1 (no se pueden guardar
+// borradores), ?adjuntarfalla=1 (no se pueden añadir ficheros), ?sinsubir=1 (los borradores no llegan al servidor).
 import type {
   Account,
   Address,
   Attachment,
   Backend,
+  DraftFile,
   Folder,
   FolderRole,
   Message,
+  SavedDraft,
   SyncedEvent,
   SyncStatus,
   Thread,
@@ -254,6 +257,7 @@ function build(): Stored[] {
         cc: (m.cc ?? []).map((w) => P[w]),
         replyTo: (m.replyTo ?? []).map((w) => P[w]),
         flags: { seen: mine || !!m.seen, flagged: !!m.flagged, answered: !!m.answered, draft: c.folder === 102 || c.folder === 3, deleted: false },
+        draftId: null,
         attachments,
         text,
         html: m.html ?? null,
@@ -371,6 +375,52 @@ export function mockBackend(): Backend {
       m.uid = ++next;
     }
     return lastTask;
+  }
+
+  /** Borradores de este equipo. Se «suben» a la carpeta del servidor un momento después de pedirlo. */
+  type Local = SavedDraft & { open: boolean; replyTo: number | null };
+  const drafts = new Map<number, Local>();
+  let lastDraft = 0;
+  let lastFile = 0;
+  const copyOf = (draftId: number) => msgs.find((m) => m.draftId === draftId);
+  const notify = (accountId: string, added: number, removed: number) => syncedHandlers.forEach((h) => h({ accountId, added, removed, flagsUpdated: 0 }));
+
+  function forget(draftId: number) {
+    const d = drafts.get(draftId);
+    msgs = msgs.filter((m) => m.draftId !== draftId);
+    drafts.delete(draftId);
+    if (d) setTimeout(() => notify(d.accountId, 0, 1), 300);
+  }
+
+  function upload(draftId: number) {
+    setTimeout(() => {
+      const d = drafts.get(draftId);
+      const folder = folderDefs.find((f) => f.accountId === d?.accountId && f.role === 'drafts');
+      const account = accounts.find((a) => a.id === d?.accountId);
+      if (!d || !folder || !account || params.has('sinsubir')) return;
+      const old = copyOf(draftId);
+      msgs = msgs.filter((m) => m !== old);
+      msgs.push({
+        id: Math.max(0, ...msgs.map((m) => m.id), old?.id ?? 0) + 1,
+        threadId: old?.threadId ?? msgs.find((m) => m.id === d.replyTo)?.threadId ?? Math.max(0, ...msgs.map((m) => m.threadId)) + 1,
+        accountId: d.accountId,
+        folderId: folder.id,
+        uid: Math.max(0, ...msgs.filter((m) => m.folderId === folder.id).map((m) => m.uid)) + 1,
+        subject: d.subject,
+        snippet: d.text.replace(/\s+/g, ' ').slice(0, 140),
+        date: Math.floor(Date.now() / 1000),
+        from: [{ name: account.displayName, email: account.email }],
+        to: d.to,
+        cc: d.cc,
+        replyTo: [],
+        flags: { seen: true, flagged: false, answered: false, draft: true, deleted: false },
+        draftId,
+        attachments: d.files.map((f, i) => ({ index: i + 1, filename: f.filename, contentType: f.contentType, size: f.size, inline: false, openable: false })),
+        text: d.text,
+        html: null,
+      });
+      notify(d.accountId, 1, old ? 1 : 0);
+    }, 700);
   }
 
   return {
@@ -499,8 +549,103 @@ export function mockBackend(): Backend {
     async openAttachment() {
       await wait(100);
     },
-    async sendMessage(draft) {
+    async listLocalDrafts(accountId) {
+      await wait(20);
+      return [...drafts.values()].filter((d) => d.accountId === accountId && !copyOf(d.id)).map(({ replyTo: _r, open: _o, ...d }) => structuredClone(d));
+    },
+    async saveDraft(draftId, input) {
+      await wait(40);
+      if (params.has('guardarfalla')) throw 'no queda espacio en el disco';
+      const { replyToMessageId, ...content } = structuredClone(input);
+      const old = draftId === null ? undefined : drafts.get(draftId);
+      const same = old?.accountId === input.accountId ? old : undefined;
+      const id = same?.id ?? ++lastDraft;
+      drafts.set(id, { ...content, id, files: old?.files ?? [], updatedAt: Math.floor(Date.now() / 1000), formatted: false, open: true, replyTo: same?.replyTo ?? replyToMessageId });
+      if (old && !same) forget(old.id);
+      return id;
+    },
+    async openDraft(messageId) {
+      await wait(150);
+      const m = msgs.find((x) => x.id === messageId);
+      if (!m) throw 'ese borrador ya no existe';
+      let d = m.draftId === null ? undefined : drafts.get(m.draftId);
+      if (!d) {
+        const files = m.attachments.map((a): DraftFile => ({ id: ++lastFile, filename: a.filename ?? 'adjunto', contentType: a.contentType, size: a.size }));
+        d = { id: ++lastDraft, accountId: m.accountId, mode: msgs.some((x) => x.threadId === m.threadId && x !== m) ? 'reply' : 'new', to: m.to, cc: m.cc, bcc: [], subject: m.subject, text: m.text ?? '', files, updatedAt: m.date ?? 0, formatted: m.html !== null, open: true, replyTo: null };
+        drafts.set(d.id, d);
+        m.draftId = d.id;
+      }
+      const { replyTo: _r, open: _o, ...view } = d;
+      return structuredClone(view);
+    },
+    async resumeDraft(draftId) {
+      await wait(40);
+      const d = drafts.get(draftId);
+      if (!d) throw 'ese borrador ya no existe';
+      const { replyTo: _r, open: _o, ...view } = d;
+      return structuredClone(view);
+    },
+    async releaseDraft(draftId) {
+      await wait(20);
+      upload(draftId);
+    },
+    async closeDraft(draftId) {
+      await wait(20);
+      const d = drafts.get(draftId);
+      if (d) d.open = false;
+      upload(draftId);
+    },
+    async discardDraft(draftId) {
+      await wait(20);
+      forget(draftId);
+    },
+    async attachFile(draftId, file) {
+      await file.arrayBuffer();
+      await wait(250);
+      if (params.has('adjuntarfalla')) throw 'no queda espacio en el disco';
+      const d = drafts.get(draftId);
+      if (!d) throw 'ese borrador ya no existe';
+      const added: DraftFile = { id: ++lastFile, filename: file.name, contentType: file.type || 'application/octet-stream', size: file.size };
+      d.files = [...d.files, added];
+      return { ...added };
+    },
+    async attachFromMessage(draftId, messageId) {
+      await wait(500);
+      if (params.has('adjuntofalla')) throw 'el mensaje ya no está en el servidor';
+      const d = drafts.get(draftId);
+      const added = (msgs.find((m) => m.id === messageId)?.attachments ?? []).map((a): DraftFile => ({ id: ++lastFile, filename: a.filename ?? 'adjunto', contentType: a.contentType, size: a.size }));
+      if (d) d.files = [...d.files, ...added];
+      return structuredClone(added);
+    },
+    async detachFile(draftId, fileId) {
+      await wait(20);
+      const d = drafts.get(draftId);
+      if (d) d.files = d.files.filter((f) => f.id !== fileId);
+    },
+    async suggestAddresses(text, limit) {
+      await wait(20);
+      const words = norm(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      if (!words.length) return [];
+      const known = new Map<string, { a: Address; n: number }>();
+      for (const m of msgs) {
+        const mine = accounts.some((a) => a.email === m.from[0]?.email);
+        for (const a of [...m.from, ...m.to, ...m.cc]) {
+          if (accounts.some((x) => x.email === a.email)) continue;
+          const k = known.get(a.email) ?? { a, n: 0 };
+          k.n += mine ? 3 : 1;
+          known.set(a.email, k);
+        }
+      }
+      const hit = (a: Address) => {
+        const parts = norm(`${a.name ?? ''} ${a.email}`).split(/[^\p{L}\p{N}]+/u);
+        return words.every((w) => parts.some((p) => p.startsWith(w)));
+      };
+      return [...known.values()].filter((k) => hit(k.a)).sort((x, y) => y.n - x.n).slice(0, limit).map((k) => ({ ...k.a }));
+    },
+    async sendDraft(draftId) {
       await wait(900);
+      const draft = drafts.get(draftId);
+      if (!draft) throw 'ese borrador ya no existe';
       const account = accounts.find((a) => a.id === draft.accountId);
       if (!account) throw 'La cuenta ya no está en este equipo.';
       const all = [...draft.to, ...draft.cc, ...draft.bcc];
@@ -510,7 +655,7 @@ export function mockBackend(): Backend {
       if (params.has('enviofalla')) throw 'El servidor de salida ha rechazado la conexión. No se ha enviado nada.';
       const sent = folderDefs.find((f) => f.accountId === account.id && f.role === 'sent');
       if (sent) {
-        const original = msgs.find((m) => m.id === draft.replyToMessageId);
+        const original = msgs.find((m) => m.id === draft.replyTo);
         msgs.push({
           id: Math.max(0, ...msgs.map((m) => m.id)) + 1,
           threadId: original?.threadId ?? Math.max(0, ...msgs.map((m) => m.threadId)) + 1,
@@ -525,12 +670,14 @@ export function mockBackend(): Backend {
           cc: draft.cc,
           replyTo: [],
           flags: { seen: true, flagged: false, answered: false, draft: false, deleted: false },
-          attachments: [],
+          draftId: null,
+          attachments: draft.files.map((f, i) => ({ index: i + 1, filename: f.filename, contentType: f.contentType, size: f.size, inline: false, openable: false })),
           text: draft.text,
           html: null,
         });
         setTimeout(() => syncedHandlers.forEach((h) => h({ accountId: account.id, added: 1, removed: 0, flagsUpdated: 0 })), 500);
       }
+      forget(draftId);
       return { warning: params.has('envioaviso') ? 'El mensaje se ha enviado, pero no se ha podido guardar la copia en Enviados.' : null };
     },
   };
