@@ -15,6 +15,7 @@
   import Reader from './components/Reader.svelte';
   import Scene from './components/Scene.svelte';
   import StatusBar from './components/StatusBar.svelte';
+  import SyncIntro from './components/SyncIntro.svelte';
   import ThreadList from './components/ThreadList.svelte';
   import Welcome from './components/Welcome.svelte';
 
@@ -71,10 +72,11 @@
   function onKey(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
+      if (app.introId) return;
       app.paletteOpen = !app.paletteOpen;
       return;
     }
-    if (app.paletteOpen || ui.confirm || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (app.paletteOpen || ui.confirm || app.introId || e.metaKey || e.ctrlKey || e.altKey) return;
     const el = e.target as HTMLElement;
     if (el.closest('input, textarea, select, [contenteditable], [role="menu"]')) return;
 
@@ -204,6 +206,7 @@
 {#if app.paletteOpen}<CommandPalette />{/if}
 <Menu />
 <ConfirmDialog />
+<SyncIntro />
 {#if app.toast}
   <div class="toast" class:bad={app.toast.bad} role={app.toast.bad ? 'alert' : 'status'}>{app.toast.text}</div>
 {/if}

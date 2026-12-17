@@ -14,7 +14,9 @@ use cuelebre_core::{Account, Store};
 use cuelebre_sync::account::{AccountSettings, AuthMethod, Keychain, credentials};
 use cuelebre_sync::imap::ImapError;
 use cuelebre_sync::oauth::OAuthClient;
-use cuelebre_sync::sync::{DEFAULT_POLL_INTERVAL, SyncError, WatchEvent, watch_account_woken};
+use cuelebre_sync::sync::{
+    DEFAULT_POLL_INTERVAL, SyncError, SyncProgress, WatchEvent, watch_account_woken,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Notify;
@@ -42,6 +44,35 @@ pub struct SyncStatus {
     pub message: Option<String>,
     /// Última pasada completa (segundos Unix).
     pub last_sync: Option<i64>,
+    /// Por dónde va la pasada en curso, si está trayendo mensajes. Cada aviso
+    /// con progreso significa que hay datos nuevos que mostrar.
+    pub progress: Option<Progress>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    /// Ruta de la carpeta que se está descargando.
+    folder: Option<String>,
+    folder_number: usize,
+    folder_count: usize,
+    folder_done: usize,
+    folder_total: usize,
+    /// Mensajes guardados en toda la pasada.
+    added: usize,
+}
+
+impl From<SyncProgress> for Progress {
+    fn from(progress: SyncProgress) -> Self {
+        Self {
+            folder: progress.folder,
+            folder_number: progress.folder_number,
+            folder_count: progress.folder_count,
+            folder_done: progress.folder_done,
+            folder_total: progress.folder_total,
+            added: progress.added,
+        }
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -100,6 +131,17 @@ impl StatusBoard {
     }
 
     fn set(&self, app: &AppHandle, account_id: &str, state: SyncState, message: Option<String>) {
+        self.publish(app, account_id, state, message, None);
+    }
+
+    fn publish(
+        &self,
+        app: &AppHandle,
+        account_id: &str,
+        state: SyncState,
+        message: Option<String>,
+        progress: Option<Progress>,
+    ) {
         let Ok(mut board) = self.statuses.lock() else {
             return;
         };
@@ -113,6 +155,7 @@ impl StatusBoard {
             } else {
                 previous
             },
+            progress,
         };
         board.insert(account_id.to_owned(), status.clone());
         drop(board);
@@ -224,6 +267,15 @@ async fn sync_once(
         settings.sync_options(),
         &waker,
         |event| match event {
+            WatchEvent::Progress(progress) => {
+                board.publish(
+                    app,
+                    &account.id,
+                    SyncState::Syncing,
+                    None,
+                    Some(progress.into()),
+                );
+            }
             WatchEvent::Synced(report) => {
                 let sum = |pick: fn(&cuelebre_sync::sync::FolderReport) -> usize| {
                     report.folders.iter().map(pick).sum::<usize>()

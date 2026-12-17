@@ -7,6 +7,12 @@
   let list = $state<HTMLDivElement>();
   const showAccount = $derived(app.accounts.length > 1 && (app.view.kind === 'search' || app.view.accountId === null));
   const count = $derived(app.threads.length);
+  /** Alguna de las cuentas que se están mirando sigue trayendo correo. */
+  const arriving = $derived.by(() => {
+    const v = app.view;
+    if (v.kind !== 'folder') return false;
+    return app.accounts.some((a) => (v.accountId === null || a.id === v.accountId) && app.status[a.id]?.state === 'syncing');
+  });
 
   function onScroll() {
     if (list && list.scrollTop + list.clientHeight > list.scrollHeight - 320) void app.loadMore();
@@ -55,6 +61,9 @@
         {#if app.view.kind === 'search'}
           <p><b>Nada coincide con tu búsqueda.</b></p>
           <p>Prueba con otras palabras o con el nombre de quien te escribió.</p>
+        {:else if arriving}
+          <p role="status"><b>Estamos trayendo tu correo.</b></p>
+          <p>Los mensajes de esta carpeta aparecerán aquí según lleguen.</p>
         {:else}
           <p><b>Aquí no hay nada.</b></p>
           <p>Cuando llegue correo a esta carpeta, lo verás aquí.</p>

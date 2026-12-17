@@ -25,7 +25,7 @@ const RETRY_MIN: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(60);
 
 /// Mensajes que se piden al servidor en cada orden FETCH de cuerpos.
-const BODY_BATCH: usize = 50;
+const BODY_BATCH: usize = 25;
 
 /// Errores de sincronización.
 #[derive(Debug, thiserror::Error)]
@@ -102,6 +102,36 @@ impl AccountReport {
     }
 }
 
+/// Por dónde va una pasada que está trayendo mensajes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncProgress {
+    /// Carpeta que se está descargando; `None` si solo se conoce la lista de carpetas.
+    pub folder: Option<String>,
+    /// Posición de esa carpeta en la pasada, empezando por 1.
+    pub folder_number: usize,
+    pub folder_count: usize,
+    /// Mensajes nuevos guardados de esa carpeta y los que hay que traer.
+    pub folder_done: usize,
+    pub folder_total: usize,
+    /// Mensajes nuevos guardados en toda la pasada.
+    pub added: usize,
+}
+
+/// Orden en que se sincronizan las carpetas: primero lo que se mira antes.
+fn sync_priority(folder: &Folder) -> u8 {
+    use cuelebre_core::FolderRole::{All, Archive, Drafts, Inbox, Junk, Sent, Trash};
+    match folder.role {
+        Some(Inbox) => 0,
+        Some(Sent) => 1,
+        Some(Drafts) => 2,
+        Some(Archive) => 4,
+        Some(All) => 5,
+        Some(Trash) => 6,
+        Some(Junk) => 7,
+        _ => 3,
+    }
+}
+
 fn flags_of<'a>(flags: impl Iterator<Item = Flag<'a>>) -> MessageFlags {
     let mut out = MessageFlags::default();
     for flag in flags {
@@ -151,6 +181,19 @@ pub async fn sync_folder(
     account_id: &str,
     folder: &Folder,
     options: SyncOptions,
+) -> Result<FolderReport> {
+    sync_folder_reporting(session, store, account_id, folder, options, &mut |_, _| {}).await
+}
+
+/// Como [`sync_folder`], avisando tras guardar cada lote con los mensajes
+/// guardados y el total por traer.
+async fn sync_folder_reporting(
+    session: &mut ImapSession,
+    store: &mut Store,
+    account_id: &str,
+    folder: &Folder,
+    options: SyncOptions,
+    on_batch: &mut impl FnMut(usize, usize),
 ) -> Result<FolderReport> {
     let mut report = FolderReport {
         path: folder.path.clone(),
@@ -277,6 +320,7 @@ pub async fn sync_folder(
             store.upsert_message(account_id, folder.id, &state, &parsed, true)?;
             report.added += 1;
         }
+        on_batch(report.added, new_uids.len());
     }
 
     store.set_folder_sync_state(
@@ -304,20 +348,65 @@ pub async fn sync_session_with(
     account_id: &str,
     options: SyncOptions,
 ) -> Result<AccountReport> {
+    sync_session_reporting(session, store, account_id, options, &mut |_| {}).await
+}
+
+/// Como [`sync_session_with`], avisando de lo que se va guardando: al conocer
+/// la lista de carpetas si hay alguna nueva y después de cada lote de mensajes.
+pub async fn sync_session_reporting(
+    session: &mut ImapSession,
+    store: &mut Store,
+    account_id: &str,
+    options: SyncOptions,
+    on_progress: &mut impl FnMut(SyncProgress),
+) -> Result<AccountReport> {
     // Primero lo pendiente del usuario, para comparar después con un servidor al día.
     let tasks = crate::tasks::run_due_tasks(session, store, account_id).await?;
+    let folders_before = store.folders(account_id)?.len();
     let folders_removed = sync_folder_list(session, store, account_id).await?;
     let mut report = AccountReport {
         folders_removed,
         tasks,
         ..AccountReport::default()
     };
-    for folder in store.folders(account_id)? {
-        if options.includes(&folder) {
-            report
-                .folders
-                .push(sync_folder(session, store, account_id, &folder, options).await?);
+    let mut folders = store.folders(account_id)?;
+    let has_new_folders = folders.len() + folders_removed > folders_before;
+    folders.retain(|folder| options.includes(folder));
+    folders.sort_by_key(sync_priority);
+    let folder_count = folders.len();
+    if has_new_folders {
+        on_progress(SyncProgress {
+            folder: None,
+            folder_number: 0,
+            folder_count,
+            folder_done: 0,
+            folder_total: 0,
+            added: 0,
+        });
+    }
+    for (index, folder) in folders.iter().enumerate() {
+        // Una primera pasada puede durar minutos: lo que el usuario haga
+        // mientras tanto se envía entre carpeta y carpeta.
+        if index > 0 {
+            let tasks = crate::tasks::run_due_tasks(session, store, account_id).await?;
+            report.tasks.done += tasks.done;
+            report.tasks.failed += tasks.failed;
         }
+        let added_before = report.added();
+        let mut on_batch = |done, total| {
+            on_progress(SyncProgress {
+                folder: Some(folder.path.clone()),
+                folder_number: index + 1,
+                folder_count,
+                folder_done: done,
+                folder_total: total,
+                added: added_before + done,
+            });
+        };
+        let folder_report =
+            sync_folder_reporting(session, store, account_id, folder, options, &mut on_batch)
+                .await?;
+        report.folders.push(folder_report);
     }
     Ok(report)
 }
@@ -347,6 +436,8 @@ pub async fn sync_account_with(
 /// Lo que va ocurriendo mientras se vigila una cuenta.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WatchEvent {
+    /// Una pasada en curso ha guardado algo que ya se puede mostrar.
+    Progress(SyncProgress),
     /// Terminó una pasada de sincronización.
     Synced(AccountReport),
     /// Se perdió la conexión; se reintentará tras la espera indicada.
@@ -469,7 +560,14 @@ async fn watch_connection(
 ) -> Result<std::convert::Infallible> {
     let mut session = ImapSession::connect(config).await?;
     loop {
-        let report = sync_session_with(&mut session, store, account_id, pace.options).await?;
+        let report = sync_session_reporting(
+            &mut session,
+            store,
+            account_id,
+            pace.options,
+            &mut |progress| on_event(WatchEvent::Progress(progress)),
+        )
+        .await?;
         // Una pasada completa demuestra que la conexión funciona.
         *retry_in = RETRY_MIN;
         on_event(WatchEvent::Synced(report));

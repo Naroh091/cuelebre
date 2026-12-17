@@ -240,10 +240,13 @@ async fn watching_picks_up_new_mail_without_polling() {
         }
     });
     let mut next_sync = async || {
-        let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await;
-        match event.expect("la cuenta no reaccionó a tiempo").unwrap() {
-            WatchEvent::Synced(report) => report,
-            WatchEvent::Disconnected { error, .. } => panic!("conexión perdida: {error}"),
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await;
+            match event.expect("la cuenta no reaccionó a tiempo").unwrap() {
+                WatchEvent::Progress(_) => {}
+                WatchEvent::Synced(report) => break report,
+                WatchEvent::Disconnected { error, .. } => panic!("conexión perdida: {error}"),
+            }
         }
     };
 
@@ -689,10 +692,13 @@ async fn a_wake_up_sends_a_new_task_without_waiting_for_the_next_poll() {
         }
     });
     let mut next_sync = async || {
-        let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await;
-        match event.expect("la cuenta no reaccionó a tiempo").unwrap() {
-            WatchEvent::Synced(report) => report,
-            WatchEvent::Disconnected { error, .. } => panic!("conexión perdida: {error}"),
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(20), events.recv()).await;
+            match event.expect("la cuenta no reaccionó a tiempo").unwrap() {
+                WatchEvent::Progress(_) => {}
+                WatchEvent::Synced(report) => break report,
+                WatchEvent::Disconnected { error, .. } => panic!("conexión perdida: {error}"),
+            }
         }
     };
     next_sync().await;
@@ -713,4 +719,78 @@ async fn a_wake_up_sends_a_new_task_without_waiting_for_the_next_poll() {
     for suffix in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
     }
+}
+
+#[tokio::test]
+#[ignore = "necesita el servidor de correo local (cargo xtask mail reset)"]
+async fn a_first_sync_reports_progress_starting_with_the_inbox() {
+    use cuelebre_sync::sync::{SyncProgress, sync_session_reporting};
+
+    let user = unique_user("progreso");
+    let mut imap = Imap::login(&user).unwrap();
+    // Más de un lote en la bandeja, y otro mensaje en una carpeta que va antes por nombre.
+    for number in 0..30 {
+        let raw = format!("Subject: n {number}\r\nMessage-ID: <n{number}@x>\r\n\r\nhola\r\n");
+        imap.append("INBOX", "", None, raw.as_bytes()).unwrap();
+    }
+    imap.append(
+        "Archive",
+        "",
+        None,
+        b"Subject: viejo\r\nMessage-ID: <v@x>\r\n\r\nhola\r\n",
+    )
+    .unwrap();
+
+    let mut store = store_for(&user);
+    let mut session = ImapSession::connect(&config(&user, Security::Tls))
+        .await
+        .unwrap();
+    let mut seen: Vec<SyncProgress> = Vec::new();
+    let report = sync_session_reporting(
+        &mut session,
+        &mut store,
+        &user,
+        SyncOptions::default(),
+        &mut |progress| seen.push(progress),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(report.added(), 31);
+    // La lista de carpetas se anuncia antes de descargar nada.
+    assert_eq!(seen[0].folder, None);
+    assert!(seen[0].folder_count > 1);
+    let batches: Vec<_> = seen[1..]
+        .iter()
+        .map(|p| {
+            (
+                p.folder.as_deref().unwrap(),
+                p.folder_done,
+                p.folder_total,
+                p.added,
+            )
+        })
+        .collect();
+    assert_eq!(
+        batches,
+        [
+            ("INBOX", 25, 30, 25),
+            ("INBOX", 30, 30, 30),
+            ("Archive", 1, 1, 31)
+        ]
+    );
+
+    // Una pasada sin novedades no avisa de nada.
+    seen.clear();
+    sync_session_reporting(
+        &mut session,
+        &mut store,
+        &user,
+        SyncOptions::default(),
+        &mut |progress| seen.push(progress),
+    )
+    .await
+    .unwrap();
+    assert!(seen.is_empty(), "{seen:?}");
+    session.logout().await.unwrap();
 }

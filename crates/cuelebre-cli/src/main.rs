@@ -80,6 +80,18 @@ fn connection(args: &[String]) -> AnyResult<(&str, &str, ImapConfig)> {
     Ok((db, user, config))
 }
 
+fn print_progress(progress: &cuelebre_sync::sync::SyncProgress) {
+    if let Some(folder) = &progress.folder {
+        println!(
+            "{folder}: {}/{} (carpeta {} de {})",
+            progress.folder_done,
+            progress.folder_total,
+            progress.folder_number,
+            progress.folder_count
+        );
+    }
+}
+
 fn print_report(report: &AccountReport, quiet_when_unchanged: bool) {
     for folder in &report.folders {
         if folder.unchanged {
@@ -300,6 +312,7 @@ async fn watch_saved(args: &[String]) -> AnyResult<()> {
             cuelebre_sync::sync::DEFAULT_POLL_INTERVAL,
             saved.options,
             |event| match event {
+                WatchEvent::Progress(progress) => print_progress(&progress),
                 WatchEvent::Synced(report) => {
                     print_report(&report, !first);
                     first = false;
@@ -352,6 +365,7 @@ async fn watch(args: &[String]) -> AnyResult<()> {
         user,
         cuelebre_sync::sync::DEFAULT_POLL_INTERVAL,
         |event| match event {
+            WatchEvent::Progress(progress) => print_progress(&progress),
             WatchEvent::Synced(report) => {
                 print_report(&report, !first);
                 first = false;

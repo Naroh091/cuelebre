@@ -47,12 +47,16 @@ class AppState {
   canAddGmail = $state(false);
   addingAccount = $state(false);
   addError = $state<string | null>(null);
+  /** Cuenta recién añadida cuya primera sincronización se está explicando. */
+  introId = $state<string | null>(null);
 
   #api!: Backend;
   #sources: Source[] = [];
   #listToken = 0;
   #openToken = 0;
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
+  #refreshing = new Set<string>();
+  #refreshAgain = new Set<string>();
   #sourcesLeft = $state(0);
 
   openThread = $derived(this.threads.find((t) => threadKey(t) === this.openKey) ?? null);
@@ -89,7 +93,11 @@ class AppState {
       offSynced = await this.#api.onSynced((e) => {
         if (e.added || e.removed || e.flagsUpdated) void this.refresh(e.accountId);
       });
-      offStatus = await this.#api.onSyncStatus((s) => (this.status[s.accountId] = s));
+      offStatus = await this.#api.onSyncStatus((s) => {
+        this.status[s.accountId] = s;
+        // Un aviso con progreso significa que ya hay algo nuevo guardado que enseñar.
+        if (s.progress) void this.#refreshSoon(s.accountId);
+      });
       this.canAddGmail = await this.#api.canAddGmailAccount().catch(() => false);
       await this.loadAccounts();
     } catch (e) {
@@ -133,6 +141,31 @@ class AppState {
     }
   }
 
+  /** Como `refresh`, pero como mucho una vez por segundo y sin solaparse: durante una descarga llegan muchos avisos. */
+  async #refreshSoon(accountId: string) {
+    if (this.#refreshing.has(accountId)) {
+      this.#refreshAgain.add(accountId);
+      return;
+    }
+    this.#refreshing.add(accountId);
+    do {
+      this.#refreshAgain.delete(accountId);
+      await this.refresh(accountId);
+      await new Promise((done) => setTimeout(done, 1000));
+    } while (this.#refreshAgain.has(accountId));
+    this.#refreshing.delete(accountId);
+  }
+
+  /** Texto corto del progreso de una cuenta, o nulo si no está trayendo mensajes. */
+  progressText(accountId: string): string | null {
+    const p = this.status[accountId]?.progress;
+    if (!p) return null;
+    if (p.folder === null) return 'Preparando las carpetas…';
+    const f = this.folders[accountId]?.find((x) => x.path === p.folder);
+    const n = (x: number) => x.toLocaleString('es-ES');
+    return `${f ? folderName(f) : p.folder}: ${n(p.folderDone)} de ${n(p.folderTotal)} (carpeta ${p.folderNumber} de ${p.folderCount})`;
+  }
+
   // ---------- Cuentas ----------
 
   async addGmail() {
@@ -143,7 +176,7 @@ class AppState {
       const acc = await this.#api.addGmailAccount();
       await this.loadAccounts();
       void this.go({ kind: 'folder', accountId: this.accounts.length > 1 ? acc.id : null, folderId: null });
-      this.say(`Cuenta ${acc.email} añadida. Empieza la sincronización.`);
+      this.introId = acc.id;
     } catch (e) {
       this.addError = errorText(e);
       if (this.accounts.length) this.say(this.addError, true);

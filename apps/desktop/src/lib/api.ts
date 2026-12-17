@@ -57,7 +57,9 @@ export type Message = {
   html: string | null;
 };
 export type SyncState = 'syncing' | 'idle' | 'offline' | 'error';
-export type SyncStatus = { accountId: string; state: SyncState; message: string | null; lastSync: number | null };
+/** Por dónde va una pasada que está trayendo mensajes. `folder` es la ruta de la carpeta, o nulo si aún no ha empezado ninguna. */
+export type SyncProgress = { folder: string | null; folderNumber: number; folderCount: number; folderDone: number; folderTotal: number; added: number };
+export type SyncStatus = { accountId: string; state: SyncState; message: string | null; lastSync: number | null; progress: SyncProgress | null };
 export type Mark = 'seen' | 'flagged';
 /** Mensaje por enviar. Solo texto plano; el remitente lo pone el núcleo (la cuenta). */
 export type Draft = {

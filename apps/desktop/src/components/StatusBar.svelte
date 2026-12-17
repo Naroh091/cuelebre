@@ -13,7 +13,7 @@
 
   function text(s: SyncStatus | undefined): string {
     if (!s) return 'Sin sincronizar todavía';
-    if (s.state === 'syncing') return s.message ?? 'Sincronizando…';
+    if (s.state === 'syncing') return s.message ?? app.progressText(s.accountId) ?? 'Sincronizando…';
     if (s.state === 'offline') return s.message ?? 'Sin conexión';
     if (s.state === 'error') return s.message ?? 'Error al sincronizar';
     return `Al día, ${ago(s.lastSync, now)}`;

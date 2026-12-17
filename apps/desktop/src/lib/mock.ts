@@ -384,7 +384,7 @@ export function mockBackend(): Backend {
     },
     async syncStatus() {
       await wait(20);
-      return accounts.map((a): SyncStatus => ({ accountId: a.id, state: 'idle', message: null, lastSync: now - 40 }));
+      return accounts.map((a): SyncStatus => ({ accountId: a.id, state: 'idle', message: null, lastSync: now - 40, progress: null }));
     },
     async onSynced(handler) {
       syncedHandlers.add(handler);
@@ -405,13 +405,17 @@ export function mockBackend(): Backend {
       if (!next) throw 'No quedan cuentas de ejemplo por añadir.';
       accounts = [...accounts, next];
       // Como el núcleo real: la sincronización empieza sola y avisa al terminar.
-      const say = (state: SyncStatus['state']) =>
-        statusHandlers.forEach((h) => h({ accountId: next.id, state, message: null, lastSync: state === 'idle' ? Math.floor(Date.now() / 1000) : null }));
+      const say = (state: SyncStatus['state'], progress: SyncStatus['progress'] = null) =>
+        statusHandlers.forEach((h) => h({ accountId: next.id, state, message: null, lastSync: state === 'idle' ? Math.floor(Date.now() / 1000) : null, progress }));
+      const inbox = folderDefs.find((f) => f.accountId === next.id && f.role === 'inbox');
       setTimeout(() => say('syncing'), 50);
+      for (let i = 1; i <= 6; i++) {
+        setTimeout(() => say('syncing', { folder: inbox?.path ?? 'INBOX', folderNumber: 1, folderCount: 9, folderDone: i * 25, folderTotal: 500, added: i * 25 }), 400 + i * 700);
+      }
       setTimeout(() => {
         say('idle');
         syncedHandlers.forEach((h) => h({ accountId: next.id, added: 1, removed: 0, flagsUpdated: 0 }));
-      }, 1400);
+      }, 6000);
       return structuredClone(next);
     },
     async removeAccount(accountId) {
