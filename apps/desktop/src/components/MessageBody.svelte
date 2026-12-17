@@ -4,6 +4,8 @@
   import { app } from '../lib/app.svelte';
   import type { Message } from '../lib/api';
   import { linkify } from '../lib/format';
+  import { hasOwnImages, inlineMessageImages } from '../lib/images';
+  import { settings } from '../lib/settings.svelte';
   import { MAIL_SANDBOX, estimateHeight, hasRemoteContent, mailDocument } from '../lib/mailhtml';
   import Icon from './Icon.svelte';
 
@@ -11,9 +13,23 @@
 
   let width = $state(640);
   let tall = $state(false);
-  const allowed = $derived(app.remoteImages.has(m.id));
+  const allowed = $derived(settings.values.remoteImages || app.remoteImages.has(m.id));
   const remote = $derived(m.html !== null && hasRemoteContent(m.html));
-  const doc = $derived(m.html === null ? null : mailDocument(m.html, allowed));
+  /** El HTML con las imágenes que trae el propio mensaje, cuando ya se han leído. */
+  let full = $state<{ from: string; html: string } | null>(null);
+  $effect(() => {
+    const html = m.html;
+    if (html === null || full?.from === html || !hasOwnImages(html, m.attachments)) return;
+    let here = true;
+    void inlineMessageImages(m.id, html, m.attachments).then((done) => {
+      if (here) full = { from: html, html: done };
+    });
+    return () => {
+      here = false;
+    };
+  });
+  const shown = $derived(full?.from === m.html ? full?.html : m.html);
+  const doc = $derived(m.html === null ? null : mailDocument(shown ?? m.html, allowed));
   const estimate = $derived(m.html === null ? 0 : estimateHeight(m.html, width));
   const cap = $derived(Math.round(innerHeight * 0.62));
   const height = $derived(tall ? Math.max(estimate, cap) + 400 : Math.max(140, Math.min(estimate, cap)));

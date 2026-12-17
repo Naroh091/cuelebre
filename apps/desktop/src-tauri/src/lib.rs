@@ -11,6 +11,7 @@ mod commands;
 mod drafts;
 #[cfg(target_os = "macos")]
 mod menu;
+mod outbox;
 mod sync;
 
 use std::path::PathBuf;
@@ -25,6 +26,7 @@ pub struct AppState {
     /// sincronización usa su propia conexión.
     store: Mutex<Store>,
     status: sync::StatusBoard,
+    outbox: outbox::Outbox,
     db_path: PathBuf,
     /// Turno para descargar adjuntos.
     downloads: tokio::sync::Mutex<()>,
@@ -113,6 +115,7 @@ pub fn run() {
             app.manage(AppState {
                 store: Mutex::new(store),
                 status,
+                outbox: outbox::Outbox::default(),
                 db_path: path,
                 downloads: tokio::sync::Mutex::new(()),
             });
@@ -134,6 +137,9 @@ pub fn run() {
             commands::can_add_gmail_account,
             commands::add_gmail_account,
             commands::remove_account,
+            commands::set_account_identity,
+            commands::list_settings,
+            commands::set_setting,
             commands::report_ui_error,
             drafts::list_local_drafts,
             drafts::save_draft,
@@ -145,14 +151,26 @@ pub fn run() {
             drafts::attach_file,
             drafts::attach_from_message,
             drafts::detach_file,
-            drafts::send_draft,
+            drafts::draft_file_data,
+            outbox::send_draft,
+            outbox::cancel_send,
             drafts::suggest_addresses,
             attachments::attachment_data,
             attachments::save_attachment,
             attachments::open_attachment,
         ])
-        .run(tauri::generate_context!())
-        .expect("no se pudo iniciar Cuelebre");
+        .build(tauri::generate_context!())
+        .expect("no se pudo iniciar Cuelebre")
+        .run(|app, event| {
+            // Al cerrar la última ventana se espera al correo que falte por salir.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                api.prevent_exit();
+                outbox::quit(app);
+            }
+        });
 }
 
 #[cfg(test)]

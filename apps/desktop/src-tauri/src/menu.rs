@@ -20,6 +20,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("trash", "Eliminar", "Backspace"),
 ];
 
+/// Esta va en el menú de la aplicación, donde la pone macOS.
+const PREFS: &str = "prefs";
+/// Salir: no es la orden del sistema porque puede quedar correo por enviar.
+const QUIT: &str = "quit";
+
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let separator = || Item::separator(app);
     let message = Submenu::new(app, "Mensaje", true)?;
@@ -36,13 +41,15 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &[
                     &Item::about(app, Some("Acerca de Cuelebre"), None)?,
                     &separator()?,
+                    &MenuItem::with_id(app, PREFS, "Preferencias…", true, Some("Cmd+,"))?,
+                    &separator()?,
                     &Item::services(app, Some("Servicios"))?,
                     &separator()?,
                     &Item::hide(app, Some("Ocultar Cuelebre"))?,
                     &Item::hide_others(app, Some("Ocultar otros"))?,
                     &Item::show_all(app, Some("Mostrar todo"))?,
                     &separator()?,
-                    &Item::quit(app, Some("Salir de Cuelebre"))?,
+                    &MenuItem::with_id(app, QUIT, "Salir de Cuelebre", true, Some("Cmd+Q"))?,
                 ],
             )?,
             &Submenu::with_items(
@@ -80,7 +87,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 /// Pasa a la interfaz las órdenes propias; las del sistema las atiende macOS.
 pub fn on_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
     let id = event.id().as_ref();
-    if COMMANDS.iter().any(|(command, _, _)| *command == id) {
+    if id == QUIT {
+        crate::outbox::quit(app);
+        return;
+    }
+    if id == PREFS || COMMANDS.iter().any(|(command, _, _)| *command == id) {
         let _ = app.emit(COMMAND_EVENT, id);
     }
 }

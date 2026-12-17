@@ -909,6 +909,7 @@ async fn a_draft_is_uploaded_replaced_and_discarded() {
             &NewAttachment {
                 filename: "plan.txt".into(),
                 content_type: "text/plain".into(),
+                content_id: None,
                 data: b"contenido".to_vec(),
             },
         )

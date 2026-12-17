@@ -1,15 +1,16 @@
 <script lang="ts">
-  // Redactor de texto plano con adjuntos. Las respuestas se escriben al pie del hilo; un mensaje nuevo ocupa el panel de lectura.
-  // El texto citado va siempre en el <textarea>: nunca se interpreta como HTML.
+  // Redactor. Las respuestas se escriben al pie del hilo; un mensaje nuevo ocupa el panel de lectura.
   import { app } from '../lib/app.svelte';
   import { compose, type Editing } from '../lib/compose.svelte';
   import { accountColor, fileSize } from '../lib/format';
   import AddressField from './AddressField.svelte';
+  import { RASTER } from '../lib/images';
   import Icon from './Icon.svelte';
+  import RichText from './RichText.svelte';
 
   let { draft: d, inline, first = false }: { draft: Editing; inline: boolean; first?: boolean } = $props();
   let root = $state<HTMLElement>();
-  let body = $state<HTMLTextAreaElement>();
+  let body = $state<RichText>();
   let picker = $state<HTMLInputElement>();
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -26,13 +27,16 @@
       root.scrollIntoView({ block: 'nearest' });
       queueMicrotask(() => root?.scrollIntoView({ block: 'nearest' }));
     }
-    // El cursor del cuerpo queda arriba, antes de la cita o del mensaje reenviado.
-    body?.setSelectionRange(0, 0);
     if (d.mode === 'new' || d.mode === 'forward') root.querySelector<HTMLInputElement>('[data-field="to"]')?.focus();
-    else if (body) {
-      body.focus({ preventScroll: true });
-      body.scrollTop = 0;
-    }
+    else body?.focus();
+  });
+
+  $effect(() => {
+    const mine = body ?? null;
+    compose.editor = mine;
+    return () => {
+      if (compose.editor === mine) compose.editor = null;
+    };
   });
 
   // Cada cambio se guarda solo, tras una pausa.
@@ -41,7 +45,9 @@
     compose.touch();
   });
 
-  const total = $derived(d.files.reduce((n, f) => n + f.size, 0));
+  /** Las imágenes del texto se ven en él: no salen en la lista. */
+  const files = $derived(d.files.filter((f) => f.contentId === null));
+  const total = $derived(files.reduce((n, f) => n + f.size, 0));
   const status = $derived(d.attaching.length ? 'Adjuntando…' : d.saving ? 'Guardando…' : d.saved !== null && d.saved === compose.signature ? 'Guardado en Borradores' : '');
 
   function onPick() {
@@ -54,16 +60,11 @@
     // Al copiar de un procesador de textos viene también una imagen de lo copiado: interesa el texto.
     if (!files.length || e.clipboardData?.types.includes('text/plain')) return;
     e.preventDefault();
-    compose.attach(files);
+    e.stopPropagation();
+    // En el texto, una imagen pegada se queda donde está el cursor.
+    if ((e.target as Element).closest('.tiptap') && files.every((f) => RASTER.includes(f.type))) void compose.insertImages(files);
+    else compose.attach(files);
   }
-
-  // Al pie del hilo, el cuerpo crece con lo escrito en vez de tener su propia barra de desplazamiento.
-  $effect(() => {
-    void d.text;
-    if (!inline || !body) return;
-    body.style.height = 'auto';
-    body.style.height = `${Math.min(Math.max(body.scrollHeight + 2, 150), 520)}px`;
-  });
 
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Escape') {
@@ -77,10 +78,10 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="composer" class:inline class:first aria-label={heading} bind:this={root} onkeydown={onKey} onpaste={onPaste}>
+<section class="composer" class:inline class:first aria-label={heading} bind:this={root} onkeydown={onKey} onpastecapture={onPaste}>
   <h2>{heading}</h2>
-  {#if d.formatted}
-    <p class="fmt">Este borrador tiene formato hecho en otro programa. Si lo cambias aquí, se guardará como texto sin formato.</p>
+  {#if d.foreign}
+    <p class="fmt">Este borrador se escribió en otro programa. Si lo cambias aquí, puede perder parte de su formato.</p>
   {/if}
 
   {#if app.accounts.length > 1}
@@ -88,7 +89,7 @@
       <label for="cmp-from">De</label>
       {#if d.mode === 'new'}
         <i class="acc-dot" style:--dot={accountColor(app.accountIndex(d.accountId))}></i>
-        <select id="cmp-from" bind:value={d.accountId}>
+        <select id="cmp-from" value={d.accountId} onchange={(e) => compose.changeAccount(e.currentTarget.value)}>
           {#each app.accounts as a (a.id)}<option value={a.id}>{a.email}</option>{/each}
         </select>
       {:else}
@@ -112,11 +113,25 @@
     <input id="cmp-subject" type="text" bind:value={d.subject} autocomplete="off" />
   </div>
 
-  <textarea bind:this={body} bind:value={d.text} readonly={compose.sending} aria-label="Texto del mensaje" placeholder="Escribe tu mensaje…" spellcheck="true"></textarea>
+  <div class="body">
+    {#key d.id}
+      <RichText
+        bind:this={body}
+        html={d.html}
+        originals={d.originals}
+        images={compose.imagesOf(d)}
+        editable={!compose.sending}
+        label="Texto del mensaje"
+        placeholder="Escribe tu mensaje…"
+        onchange={(b) => compose.write(d, b)}
+        onimages={(f) => void compose.insertImages(f)}
+      />
+    {/key}
+  </div>
 
-  {#if d.files.length || d.attaching.length}
+  {#if files.length || d.attaching.length}
     <ul class="files" aria-label={`Adjuntos, ${fileSize(total)} en total`}>
-      {#each d.files as f (f.id)}
+      {#each files as f (f.id)}
         <li>
           <Icon name="clip" size={13} /><span class="fn" title={f.filename}>{f.filename}</span><span class="fs">{fileSize(f.size)}</span>
           <button type="button" onclick={() => compose.detach(f)} disabled={compose.sending} aria-label={`Quitar ${f.filename}`} title="Quitar"><Icon name="x" size={11} /></button>
@@ -236,21 +251,11 @@
     color: var(--acc-text);
     background: var(--acc-soft);
   }
-  textarea {
-    flex: 1;
-    min-height: 150px;
-    margin-top: 12px;
-    padding: 0;
-    border: 0;
-    background: none;
-    outline: 0;
-    resize: none;
-    font-size: 14.5px;
-    line-height: 1.6;
-    scrollbar-width: thin;
-  }
-  .inline textarea {
-    flex: none;
+  .body {
+    display: flex;
+    flex: 1 0 auto;
+    min-height: 190px;
+    margin-top: 4px;
   }
   .err {
     display: flex;
@@ -338,9 +343,5 @@
     margin-left: auto;
     color: var(--mut);
     font-size: 12px;
-  }
-  :global(:root[data-density='compacta']) textarea {
-    font-size: 14px;
-    line-height: 1.5;
   }
 </style>

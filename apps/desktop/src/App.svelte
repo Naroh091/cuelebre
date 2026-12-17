@@ -12,6 +12,7 @@
   import Icon from './components/Icon.svelte';
   import Menu from './components/Menu.svelte';
   import PersonPanel from './components/PersonPanel.svelte';
+  import Preferences from './components/Preferences.svelte';
   import Rail from './components/Rail.svelte';
   import Reader from './components/Reader.svelte';
   import Scene from './components/Scene.svelte';
@@ -40,10 +41,12 @@
     const stopLook = look.start();
     let stopApp = () => {};
     let gone = false;
+    const stopSends = compose.listen();
     void app.start().then((stop) => (gone ? stop() : (stopApp = stop)));
     return () => {
       gone = true;
       stopLook();
+      stopSends();
       stopApp();
     };
   });
@@ -79,7 +82,7 @@
   function onKey(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      if (app.introId) return;
+      if (app.introId || ui.prefs) return;
       app.paletteOpen = !app.paletteOpen;
       return;
     }
@@ -92,11 +95,11 @@
     }
     if (isUndo(e)) {
       // Escribiendo, ⌘Z deshace texto.
-      if (app.paletteOpen || ui.confirm || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return;
+      if (app.paletteOpen || ui.confirm || ui.prefs || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return;
       if (!e.repeat && app.undo()) e.preventDefault();
       return;
     }
-    if (app.paletteOpen || ui.confirm || app.introId || app.quick || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (app.paletteOpen || ui.confirm || ui.prefs || app.introId || app.quick || e.metaKey || e.ctrlKey || e.altKey) return;
     const el = e.target as HTMLElement;
     if (el.closest('input, textarea, select, [contenteditable], [role="menu"]')) return;
 
@@ -236,6 +239,7 @@
 
 {#if look.panelOpen}<AppearancePanel />{/if}
 {#if app.paletteOpen}<CommandPalette />{/if}
+{#if ui.prefs}<Preferences />{/if}
 <Menu />
 <ConfirmDialog />
 <SyncIntro />

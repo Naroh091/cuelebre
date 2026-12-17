@@ -40,6 +40,20 @@ pub struct AccountView {
     email: String,
     display_name: String,
     provider: String,
+    /// Firma en HTML; vacía si no hay.
+    signature: String,
+}
+
+impl From<cuelebre_core::Account> for AccountView {
+    fn from(account: cuelebre_core::Account) -> Self {
+        Self {
+            id: account.id,
+            email: account.email,
+            display_name: account.display_name,
+            provider: account.provider,
+            signature: account.signature,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -80,7 +94,10 @@ pub struct AttachmentView {
     filename: Option<String>,
     content_type: String,
     size: u64,
+    /// Verdadero si se enseña dentro del texto.
     inline: bool,
+    /// Nombre (`cid:`) con el que el texto se refiere a él.
+    content_id: Option<String>,
     /// Verdadero si se puede abrir con el programa del sistema.
     openable: bool,
 }
@@ -188,7 +205,11 @@ fn message_view(
                 filename: attachment.filename,
                 content_type: attachment.content_type,
                 size: attachment.size,
-                inline: attachment.inline,
+                inline: crate::attachments::is_shown_in(
+                    detail.html.as_deref(),
+                    attachment.content_id.as_deref(),
+                ),
+                content_id: attachment.content_id,
             })
             .collect(),
         text: detail.text,
@@ -199,16 +220,7 @@ fn message_view(
 #[tauri::command(async)]
 pub fn list_accounts(state: State<'_, AppState>) -> CommandResult<Vec<AccountView>> {
     with_store(&state, |store| {
-        Ok(store
-            .accounts()?
-            .into_iter()
-            .map(|account| AccountView {
-                id: account.id,
-                email: account.email,
-                display_name: account.display_name,
-                provider: account.provider,
-            })
-            .collect())
+        Ok(store.accounts()?.into_iter().map(Into::into).collect())
     })
 }
 
@@ -402,8 +414,11 @@ pub async fn add_gmail_account(
     .map_err(text)?;
     let settings = settings.to_json().map_err(text)?;
     let account = with_store(&state, |store| {
-        let already_there = store.account(&email)?.is_some();
-        store.upsert_account(&email, &email, "")?;
+        let previous = store.account(&email)?;
+        let already_there = previous.is_some();
+        // Volver a iniciar sesión no borra el nombre que se haya puesto.
+        let name = previous.map(|account| account.display_name);
+        store.upsert_account(&email, &email, &name.unwrap_or_default())?;
         store.set_account_settings(&email, "gmail", &settings)?;
         Ok((store.account(&email)?, already_there))
     })?;
@@ -419,12 +434,38 @@ pub async fn add_gmail_account(
             state.status.clone(),
         );
     }
-    Ok(AccountView {
-        id: account.id,
-        email: account.email,
-        display_name: account.display_name,
-        provider: account.provider,
-    })
+    Ok(account.into())
+}
+
+/// Cambia el nombre del remitente y la firma de una cuenta.
+#[tauri::command(async)]
+pub fn set_account_identity(
+    state: State<'_, AppState>,
+    account_id: String,
+    display_name: String,
+    signature: String,
+) -> CommandResult<()> {
+    with_store(&state, |store| {
+        store.set_account_identity(&account_id, display_name.trim(), &signature)
+    })?;
+    Ok(())
+}
+
+/// Ajustes que se han cambiado alguna vez. La interfaz pone los de serie.
+#[tauri::command(async)]
+pub fn list_settings(
+    state: State<'_, AppState>,
+) -> CommandResult<serde_json::Map<String, serde_json::Value>> {
+    with_store(&state, |store| Ok(store.settings()?.into_iter().collect()))
+}
+
+#[tauri::command(async)]
+pub fn set_setting(
+    state: State<'_, AppState>,
+    key: String,
+    value: serde_json::Value,
+) -> CommandResult<()> {
+    with_store(&state, |store| store.set_setting(&key, &value))
 }
 
 /// Quita una cuenta de este equipo: su correo guardado y sus credenciales.

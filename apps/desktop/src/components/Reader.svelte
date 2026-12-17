@@ -15,7 +15,7 @@
 
   const t = $derived(app.openThread);
   // app.messages sigue en orden cronológico; solo se invierte al pintar.
-  const read = $derived(app.messages.filter((m) => !compose.isEditing(m)));
+  const read = $derived(app.messages.filter((m) => !compose.isEditing(m) && !(m.draftId !== null && app.outgoing.has(m.draftId))));
   const shown = $derived(look.look.order === 'recent' ? [...read].reverse() : read);
   /** El hilo es solo un borrador: lo que toca es seguir escribiéndolo. */
   const onlyDraft = $derived(app.messages.length > 0 && app.messages.every((m) => m.flags.draft) ? app.messages[app.messages.length - 1] : undefined);

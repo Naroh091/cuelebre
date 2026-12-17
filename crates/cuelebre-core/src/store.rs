@@ -219,6 +219,16 @@ const MIGRATIONS: &[&str] = &[
         tokenize = 'unicode61 remove_diacritics 2'
     );
     ",
+    // 5: imágenes dentro del texto de un borrador, firmas y ajustes.
+    r"
+    ALTER TABLE draft_attachment ADD COLUMN content_id TEXT;
+    ALTER TABLE account ADD COLUMN signature TEXT NOT NULL DEFAULT '';
+    CREATE TABLE setting (
+        key    TEXT PRIMARY KEY,
+        -- En JSON.
+        value  TEXT NOT NULL
+    ) STRICT;
+    ",
 ];
 
 /// Migración tras la que hay que contar a las personas del correo ya guardado.
@@ -249,9 +259,11 @@ pub struct Account {
     pub provider: String,
     /// Ajustes de conexión en JSON, sin secretos.
     pub settings: String,
+    /// Firma en HTML, con el formato que admite el redactor; vacía si no hay.
+    pub signature: String,
 }
 
-const ACCOUNT_COLUMNS: &str = "id, email, display_name, provider, settings";
+const ACCOUNT_COLUMNS: &str = "id, email, display_name, provider, settings, signature";
 
 fn account_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account {
@@ -260,6 +272,7 @@ fn account_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
         display_name: row.get(2)?,
         provider: row.get(3)?,
         settings: row.get(4)?,
+        signature: row.get(5)?,
     })
 }
 
@@ -311,6 +324,8 @@ pub struct StoredAttachment {
     pub filename: Option<String>,
     pub content_type: String,
     pub size: u64,
+    /// Con qué nombre (`cid:`) se refiere a él el texto, si lo hace.
+    pub content_id: Option<String>,
     pub inline: bool,
 }
 
@@ -714,6 +729,55 @@ impl Store {
             "UPDATE account SET provider = ?2, settings = ?3 WHERE id = ?1",
             params![id, provider, settings],
         )? > 0)
+    }
+
+    /// Cambia el nombre del remitente y la firma de una cuenta.
+    pub fn set_account_identity(
+        &self,
+        id: &str,
+        display_name: &str,
+        signature: &str,
+    ) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE account SET display_name = ?2, signature = ?3 WHERE id = ?1",
+            params![id, display_name, signature],
+        )? > 0)
+    }
+
+    /// Todos los ajustes guardados, por nombre y en JSON.
+    pub fn settings(&self) -> Result<Vec<(String, serde_json::Value)>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT key, value FROM setting ORDER BY key")?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        // Un valor ilegible equivale a no tenerlo: se usará el de serie.
+        Ok(rows
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .filter_map(|(key, value)| Some((key, serde_json::from_str(&value).ok()?)))
+            .collect())
+    }
+
+    /// Un ajuste. `None` si no se ha cambiado nunca.
+    pub fn setting(&self, key: &str) -> Result<Option<serde_json::Value>> {
+        let value: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM setting WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        Ok(value.and_then(|value| serde_json::from_str(&value).ok()))
+    }
+
+    pub fn set_setting(&self, key: &str, value: &serde_json::Value) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO setting (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = ?2",
+            params![key, value.to_string()],
+        )?;
+        Ok(())
     }
 
     /// Una cuenta por su identificador.
@@ -1191,7 +1255,7 @@ impl Store {
 
     fn attachments(&self, message_pk: i64) -> Result<Vec<StoredAttachment>> {
         let mut statement = self.conn.prepare(
-            "SELECT part_index, filename, content_type, size, inline FROM attachment
+            "SELECT part_index, filename, content_type, size, inline, content_id FROM attachment
              WHERE message_pk = ?1 ORDER BY part_index",
         )?;
         let attachments = statement
@@ -1202,6 +1266,7 @@ impl Store {
                     content_type: row.get(2)?,
                     size: row.get::<_, i64>(3)? as u64,
                     inline: row.get(4)?,
+                    content_id: row.get(5)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -1420,6 +1485,31 @@ mod tests {
             size: 100,
             ..RemoteState::default()
         }
+    }
+
+    #[test]
+    fn settings_and_identity_are_kept() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.setting("undoSend").unwrap(), None);
+        store
+            .set_setting("undoSend", &serde_json::json!(10))
+            .unwrap();
+        store
+            .set_setting("undoSend", &serde_json::json!(20))
+            .unwrap();
+        assert_eq!(
+            store.settings().unwrap(),
+            [("undoSend".to_owned(), serde_json::json!(20))]
+        );
+        store.upsert_account("a", "a@cuelebre.test", "").unwrap();
+        assert!(
+            store
+                .set_account_identity("a", "Ana Prieto", "<p>Ana</p>")
+                .unwrap()
+        );
+        let account = store.account("a").unwrap().unwrap();
+        assert_eq!(account.display_name, "Ana Prieto");
+        assert_eq!(account.signature, "<p>Ana</p>");
     }
 
     #[test]

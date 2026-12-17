@@ -33,7 +33,9 @@ pub fn outgoing(
         bcc: valid(draft.content.bcc),
         subject: draft.content.subject,
         text: draft.content.text,
-        html: None,
+        html: draft.content.html.map(|html| {
+            format!("<!doctype html><html><head><meta charset=\"utf-8\"></head><body>{html}</body></html>")
+        }),
         in_reply_to: draft.content.in_reply_to,
         references: draft.content.references,
         attachments: attachments
@@ -41,6 +43,7 @@ pub fn outgoing(
             .map(|attachment| OutgoingAttachment {
                 filename: attachment.filename,
                 content_type: attachment.content_type,
+                content_id: attachment.content_id,
                 data: attachment.data,
             })
             .collect(),

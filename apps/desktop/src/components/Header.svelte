@@ -2,6 +2,8 @@
   // Cabecera de una fila con rejilla fija por tramo de ancho: marca, fecha, omnibarra y controles; el resto es la escena.
   import { app } from '../lib/app.svelte';
   import { look } from '../lib/look.svelte';
+  import { KEYS } from '../lib/shortcuts';
+  import { ui } from '../lib/ui.svelte';
   import CalendarLeaf from './CalendarLeaf.svelte';
   import Icon from './Icon.svelte';
   import Omnibar from './Omnibar.svelte';
@@ -37,6 +39,7 @@
     <button class="ib" onclick={() => look.toggleTheme()} aria-label={look.theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'} title="Cambiar entre claro y oscuro">
       <Icon name={look.theme === 'dark' ? 'sun' : 'moon'} />
     </button>
+    <button class="ib" onclick={() => (ui.prefs = 'write')} aria-label="Preferencias" title={`Preferencias (${KEYS.prefs})`} aria-haspopup="dialog"><Icon name="sliders" /></button>
     {#if hasMail}
       <button class="ib" onclick={() => (app.personOpen = !app.personOpen)} aria-pressed={app.personOpen} aria-label="Mostrar u ocultar la ficha de la persona" title="Ficha de la persona">
         <Icon name="user" />

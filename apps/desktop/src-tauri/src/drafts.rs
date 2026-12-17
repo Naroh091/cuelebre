@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Redacción: borradores, sus adjuntos, envío y sugerencia de direcciones.
+//! Redacción: borradores, sus adjuntos y sugerencia de direcciones.
 
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use cuelebre_core::{
-    Address, Draft, DraftAttachment, DraftContent, DraftMode, FolderRole, NewAttachment,
-};
+use cuelebre_core::{Address, Draft, DraftAttachment, DraftContent, DraftMode, NewAttachment};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, State};
 
 use crate::AppState;
-use crate::attachments::{contents, safe_name};
-use crate::commands::{CommandResult, connection, text, with_store};
+use crate::attachments::{Wanted, contents, safe_name};
+use crate::commands::{CommandResult, with_store};
 
 /// Lo que pueden ocupar juntos los adjuntos de un mensaje. Es el límite de
 /// Gmail y de la mayoría de servidores.
@@ -32,6 +30,7 @@ pub struct DraftInput {
     bcc: Vec<Address>,
     subject: String,
     text: String,
+    html: Option<String>,
     /// Mensaje al que se responde. Solo se mira al guardarlo por primera vez.
     reply_to_message_id: Option<i64>,
 }
@@ -43,6 +42,8 @@ pub struct DraftFile {
     filename: String,
     content_type: String,
     size: u64,
+    /// Si es una imagen del texto, con qué nombre (`cid:`) se refiere a ella.
+    content_id: Option<String>,
 }
 
 impl From<DraftAttachment> for DraftFile {
@@ -52,6 +53,7 @@ impl From<DraftAttachment> for DraftFile {
             filename: attachment.filename,
             content_type: attachment.content_type,
             size: attachment.size,
+            content_id: attachment.content_id,
         }
     }
 }
@@ -67,13 +69,14 @@ pub struct DraftView {
     bcc: Vec<Address>,
     subject: String,
     text: String,
+    html: Option<String>,
     files: Vec<DraftFile>,
     updated_at: i64,
-    /// Viene con formato de otro programa, que aquí se perdería al cambiarlo.
-    formatted: bool,
+    /// Se escribió en otro programa: puede traer formato que aquí se pierda.
+    foreign: bool,
 }
 
-fn view(draft: Draft, formatted: bool) -> DraftView {
+fn view(draft: Draft, foreign: bool) -> DraftView {
     DraftView {
         id: draft.id,
         account_id: draft.account_id,
@@ -83,9 +86,10 @@ fn view(draft: Draft, formatted: bool) -> DraftView {
         bcc: draft.content.bcc,
         subject: draft.content.subject,
         text: draft.content.text,
+        html: draft.content.html,
         files: draft.attachments.into_iter().map(Into::into).collect(),
         updated_at: draft.updated_at,
-        formatted,
+        foreign,
     }
 }
 
@@ -132,6 +136,7 @@ pub fn save_draft(
                 bcc: draft.bcc,
                 subject: draft.subject,
                 text: draft.text,
+                html: draft.html,
                 in_reply_to,
                 references,
             },
@@ -161,7 +166,7 @@ pub async fn open_draft(
         return Ok(view(draft, false));
     }
     let remote = with_store(&state, |store| store.remote_draft(message_id))?.ok_or(GONE)?;
-    let files = contents(&app, &state, message_id, false).await?;
+    let files = contents(&app, &state, message_id, Wanted::All).await?;
     let draft = with_store(&state, |store| {
         // Mientras se descargaban los adjuntos puede haberse abierto ya.
         let id = match store.draft_of_message(message_id)? {
@@ -176,7 +181,7 @@ pub async fn open_draft(
         store.reopen_draft(id)
     })?
     .ok_or(GONE)?;
-    Ok(view(draft, remote.formatted))
+    Ok(view(draft, remote.foreign))
 }
 
 /// Vuelve a abrir un borrador de este equipo.
@@ -258,6 +263,19 @@ fn clean_type(value: Option<&str>) -> String {
         .to_lowercase()
 }
 
+/// Nombre con el que el texto se refiere a una imagen: solo lo que se puede
+/// escribir tal cual en una cabecera y en una dirección.
+fn clean_content_id(value: Option<&str>) -> Option<String> {
+    value
+        .filter(|value| {
+            (1..=200).contains(&value.len())
+                && value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-+@$".contains(c))
+        })
+        .map(str::to_owned)
+}
+
 /// Datos que acompañan a un fichero, escritos como una consulta de URL.
 fn file_details(header: &str) -> HashMap<String, String> {
     tauri::Url::parse(&format!("fichero:?{header}"))
@@ -266,7 +284,8 @@ fn file_details(header: &str) -> HashMap<String, String> {
 }
 
 /// Añade un fichero. Su contenido llega como cuerpo de la petición y sus datos
-/// (`draft`, `name`, `type`) en la cabecera `x-file`.
+/// (`draft`, `name`, `type` y, si es una imagen del texto, `cid`) en la cabecera
+/// `x-file`.
 #[tauri::command(async)]
 pub fn attach_file(state: State<'_, AppState>, request: Request<'_>) -> CommandResult<DraftFile> {
     let InvokeBody::Raw(data) = request.body() else {
@@ -286,6 +305,7 @@ pub fn attach_file(state: State<'_, AppState>, request: Request<'_>) -> CommandR
     let file = NewAttachment {
         filename: safe_name(details.get("name").map(String::as_str)),
         content_type: clean_type(details.get("type").map(String::as_str)),
+        content_id: clean_content_id(details.get("cid").map(String::as_str)),
         data: data.clone(),
     };
     attach(&state, draft_id, vec![file])?
@@ -293,15 +313,36 @@ pub fn attach_file(state: State<'_, AppState>, request: Request<'_>) -> CommandR
         .ok_or_else(|| GONE.into())
 }
 
-/// Añade los adjuntos de otro mensaje, para reenviarlo entero.
+/// Contenido de una imagen del texto, para enseñarla en el redactor.
+#[tauri::command(async)]
+pub fn draft_file_data(
+    state: State<'_, AppState>,
+    draft_id: i64,
+    file_id: i64,
+) -> CommandResult<tauri::ipc::Response> {
+    with_store(&state, |store| {
+        store.draft_attachment_data(draft_id, file_id)
+    })?
+    .map(tauri::ipc::Response::new)
+    .ok_or_else(|| GONE.into())
+}
+
+/// Añade los adjuntos de otro mensaje para reenviarlo entero o, con
+/// `images_only`, solo las imágenes que enseña su texto, para citarlo.
 #[tauri::command]
 pub async fn attach_from_message(
     app: AppHandle,
     state: State<'_, AppState>,
     draft_id: i64,
     message_id: i64,
+    images_only: bool,
 ) -> CommandResult<Vec<DraftFile>> {
-    let files = contents(&app, &state, message_id, true).await?;
+    let wanted = if images_only {
+        Wanted::Images
+    } else {
+        Wanted::All
+    };
+    let files = contents(&app, &state, message_id, wanted).await?;
     attach(&state, draft_id, files)
 }
 
@@ -311,88 +352,6 @@ pub fn detach_file(state: State<'_, AppState>, draft_id: i64, file_id: i64) -> C
         store.remove_draft_attachment(draft_id, file_id)
     })?;
     Ok(())
-}
-
-/// Qué pasó con un envío que sí salió.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SendReport {
-    /// Aviso para el usuario: el mensaje se envió, pero algo secundario falló.
-    warning: Option<String>,
-}
-
-/// Envía un borrador, guarda su copia en «Enviados» y lo quita de borradores.
-///
-/// Si el envío falla no se ha enviado nada, se devuelve el motivo y el borrador
-/// sigue guardado. Si el envío sale pero la copia no se puede guardar, se avisa
-/// sin dar error.
-#[tauri::command]
-pub async fn send_draft(state: State<'_, AppState>, draft_id: i64) -> CommandResult<SendReport> {
-    use cuelebre_sync::imap::ImapSession;
-
-    // Todo lo que sale de la base de datos se lee antes de esperar a la red.
-    let (draft, files) = with_store(&state, |store| {
-        Ok((
-            store.draft(draft_id)?,
-            store.draft_attachment_contents(draft_id)?,
-        ))
-    })?;
-    let draft = draft.filter(|draft| !draft.closed).ok_or(GONE)?;
-    let recipients: Vec<&Address> = [&draft.content.to, &draft.content.cc, &draft.content.bcc]
-        .into_iter()
-        .flatten()
-        .collect();
-    if let Some(bad) = recipients.iter().find(|address| !address.looks_valid()) {
-        return Err(format!(
-            "«{}» no es una dirección de correo válida",
-            bad.email
-        ));
-    }
-    if recipients.is_empty() {
-        return Err("el mensaje no tiene destinatarios".into());
-    }
-    let (account, sent_folder) = with_store(&state, |store| {
-        let sent_folder = store
-            .folders(&draft.account_id)?
-            .into_iter()
-            .find(|folder| folder.role == Some(FolderRole::Sent))
-            .map(|folder| folder.path);
-        Ok((store.account(&draft.account_id)?, sent_folder))
-    })?;
-    let account = account.ok_or("la cuenta ya no existe")?;
-
-    let (settings, auth) = connection(&state, &account.id).await?;
-    let message = cuelebre_sync::drafts::outgoing(&account, draft, files);
-    let sent = cuelebre_sync::smtp::send(&settings.smtp_config(auth.clone()), &message)
-        .await
-        .map_err(|error| format!("no se pudo enviar: {error}"))?;
-
-    let mut warning = None;
-    if let Err(error) = with_store(&state, |store| store.discard_draft(draft_id)) {
-        warning = Some(format!(
-            "El mensaje se envió, pero sigue en «Borradores»: {error}"
-        ));
-    }
-    // Gmail guarda él solo la copia de lo que se envía por su SMTP.
-    if account.provider != "gmail" {
-        let saved = match sent_folder {
-            Some(folder) => async {
-                let mut session = ImapSession::connect(&settings.imap_config(auth)).await?;
-                session.append(&folder, &sent.raw, &["\\Seen"]).await?;
-                session.logout().await
-            }
-            .await
-            .map_err(text),
-            None => Err("la cuenta no tiene carpeta de enviados".to_owned()),
-        };
-        if let Err(error) = saved {
-            warning = Some(format!(
-                "El mensaje se envió, pero no se pudo guardar la copia en «Enviados»: {error}"
-            ));
-        }
-    }
-    state.status.wake(&account.id);
-    Ok(SendReport { warning })
 }
 
 /// Personas que encajan con lo que se está escribiendo en un campo de direcciones.
@@ -426,6 +385,23 @@ mod tests {
             Some("text/plain; charset=x"),
         ] {
             assert_eq!(clean_type(bad), "application/octet-stream");
+        }
+    }
+
+    #[test]
+    fn content_ids_cannot_carry_headers_or_markup() {
+        assert_eq!(
+            clean_content_id(Some("a1.b2@cuelebre")).as_deref(),
+            Some("a1.b2@cuelebre")
+        );
+        for bad in [
+            None,
+            Some(""),
+            Some("a\r\nBcc: x"),
+            Some("a\"b"),
+            Some("a>b"),
+        ] {
+            assert_eq!(clean_content_id(bad), None);
         }
     }
 

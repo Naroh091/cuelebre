@@ -5,9 +5,13 @@ export type MenuItem = { label: string; icon?: IconName | string; hint?: string;
 type MenuState = { x: number; y: number; right: boolean; title: string | null; items: MenuItem[]; anchor: HTMLElement };
 type ConfirmState = { title: string; body: string; action: string; run: () => void; focusBack: HTMLElement | null };
 
+export type PrefsSection = 'write' | 'accounts' | 'privacy' | 'keys';
+
 class UiState {
   menu = $state<MenuState | null>(null);
   confirm = $state<ConfirmState | null>(null);
+  /** Apartado abierto de las preferencias; nulo si están cerradas. */
+  prefs = $state<PrefsSection | null>(null);
 
   openMenu(anchor: HTMLElement, items: MenuItem[], title: string | null = null) {
     const r = anchor.getBoundingClientRect();

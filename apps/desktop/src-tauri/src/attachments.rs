@@ -167,25 +167,44 @@ async fn download(
     Ok(())
 }
 
-/// Todos los adjuntos de un mensaje con su contenido, para ponerlos en un
-/// borrador. Con `skip_inline` se dejan fuera las imágenes del propio texto.
+/// Verdadero si el HTML de un mensaje enseña esa parte dentro del texto.
+pub fn is_shown_in(html: Option<&str>, content_id: Option<&str>) -> bool {
+    match (html, content_id) {
+        (Some(html), Some(id)) if !id.is_empty() => html.contains(&format!("cid:{id}")),
+        _ => false,
+    }
+}
+
+/// Qué partes de un mensaje interesan.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    All,
+    /// Solo las imágenes que enseña el texto.
+    Images,
+}
+
+/// Adjuntos de un mensaje con su contenido, para ponerlos en un borrador.
 pub async fn contents(
     app: &AppHandle,
     state: &State<'_, AppState>,
     message_id: i64,
-    skip_inline: bool,
+    wanted: Wanted,
 ) -> CommandResult<Vec<NewAttachment>> {
     let source = with_store(state, |store| store.message_source(message_id))?
         .ok_or("el mensaje ya no está en este equipo")?;
+    let html = with_store(state, |store| store.body(message_id))?.and_then(|(_, html)| html);
     let mut contents = Vec::new();
     for attachment in source.attachments {
-        if skip_inline && attachment.inline {
+        let shown = is_shown_in(html.as_deref(), attachment.content_id.as_deref());
+        if wanted == Wanted::Images && !shown {
             continue;
         }
         let (path, attachment) = cached(app, state, message_id, attachment.part_index).await?;
         contents.push(NewAttachment {
             filename: safe_name(attachment.filename.as_deref()),
             content_type: attachment.content_type,
+            // Muchos programas ponen identificador a ficheros corrientes.
+            content_id: attachment.content_id.filter(|_| shown),
             data: std::fs::read(path).map_err(text)?,
         });
     }

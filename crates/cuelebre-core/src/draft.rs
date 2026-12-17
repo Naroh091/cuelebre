@@ -41,6 +41,8 @@ pub struct DraftContent {
     pub bcc: Vec<Address>,
     pub subject: String,
     pub text: String,
+    /// El mismo texto con formato, sin las etiquetas `html` ni `body`.
+    pub html: Option<String>,
     /// `Message-ID` del mensaje al que se responde, sin `<` ni `>`.
     pub in_reply_to: Option<String>,
     /// Cadena de `Message-ID` del hilo, del más antiguo al más reciente.
@@ -54,6 +56,8 @@ pub struct DraftAttachment {
     pub filename: String,
     pub content_type: String,
     pub size: u64,
+    /// Si es una imagen del texto, con qué nombre (`cid:`) se refiere a ella.
+    pub content_id: Option<String>,
 }
 
 /// Un borrador guardado.
@@ -77,8 +81,8 @@ pub struct RemoteDraft {
     pub account_id: String,
     pub content: DraftContent,
     pub message_id: Option<String>,
-    /// Trae formato, que se pierde si se cambia aquí.
-    pub formatted: bool,
+    /// Se escribió en otro programa: puede traer formato que aquí se pierda.
+    pub foreign: bool,
 }
 
 /// Contenido de un adjunto que se añade a un borrador.
@@ -86,12 +90,17 @@ pub struct RemoteDraft {
 pub struct NewAttachment {
     pub filename: String,
     pub content_type: String,
+    /// Ver [`DraftAttachment::content_id`].
+    pub content_id: Option<String>,
     pub data: Vec<u8>,
 }
 
+/// Marca del HTML que escribe el redactor de Cuelebre.
+pub const OWN_HTML_MARK: &str = "data-cuelebre=\"1\"";
+
 fn attachments_in(conn: &Connection, draft_id: i64) -> Result<Vec<DraftAttachment>> {
     let mut statement = conn.prepare(
-        "SELECT id, filename, content_type, length(data) FROM draft_attachment
+        "SELECT id, filename, content_type, length(data), content_id FROM draft_attachment
          WHERE draft_id = ?1 ORDER BY id",
     )?;
     let rows = statement.query_map([draft_id], |row| {
@@ -100,6 +109,7 @@ fn attachments_in(conn: &Connection, draft_id: i64) -> Result<Vec<DraftAttachmen
             filename: row.get(1)?,
             content_type: row.get(2)?,
             size: row.get::<_, i64>(3)? as u64,
+            content_id: row.get(4)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -141,13 +151,14 @@ fn insert_attachment(
     attachment: &NewAttachment,
 ) -> Result<DraftAttachment> {
     conn.execute(
-        "INSERT INTO draft_attachment (draft_id, filename, content_type, data)
-         VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO draft_attachment (draft_id, filename, content_type, data, content_id)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
             draft_id,
             attachment.filename,
             attachment.content_type,
-            attachment.data
+            attachment.data,
+            attachment.content_id
         ],
     )?;
     Ok(DraftAttachment {
@@ -155,6 +166,7 @@ fn insert_attachment(
         filename: attachment.filename.clone(),
         content_type: attachment.content_type.clone(),
         size: attachment.data.len() as u64,
+        content_id: attachment.content_id.clone(),
     })
 }
 
@@ -334,7 +346,7 @@ impl Store {
         let row = self
             .conn
             .query_row(
-                "SELECT m.subject, m.to_json, m.cc_json, m.bcc_json, b.text, b.html IS NOT NULL
+                "SELECT m.subject, m.to_json, m.cc_json, m.bcc_json, b.text, b.html
                  FROM message m JOIN folder f ON f.id = m.folder_id
                  LEFT JOIN message_body b ON b.message_pk = m.id
                  WHERE m.id = ?1 AND (m.draft = 1 OR f.role = 'drafts')",
@@ -344,12 +356,12 @@ impl Store {
                         row.get::<_, String>(0)?,
                         [row.get(1)?, row.get(2)?, row.get::<_, String>(3)?],
                         row.get::<_, Option<String>>(4)?,
-                        row.get(5)?,
+                        row.get::<_, Option<String>>(5)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((subject, lists, text, formatted)) = row else {
+        let Some((subject, lists, text, html)) = row else {
             return Ok(None);
         };
         let Some(context) = self.reply_context(message_pk)? else {
@@ -363,7 +375,9 @@ impl Store {
         Ok(Some(RemoteDraft {
             account_id: context.account_id,
             message_id: context.message_id,
-            formatted,
+            foreign: html
+                .as_ref()
+                .is_some_and(|html| !html.contains(OWN_HTML_MARK)),
             content: DraftContent {
                 mode: if references.is_empty() {
                     DraftMode::New
@@ -376,6 +390,7 @@ impl Store {
                 subject,
                 // Los mensajes acaban en un salto de línea que nadie escribió.
                 text: text.strip_suffix('\n').unwrap_or(&text).to_owned(),
+                html,
                 in_reply_to: references.last().cloned(),
                 references,
             },
@@ -444,7 +459,7 @@ impl Store {
     /// Adjuntos de un borrador con su contenido.
     pub fn draft_attachment_contents(&self, draft_id: i64) -> Result<Vec<NewAttachment>> {
         let mut statement = self.conn.prepare(
-            "SELECT filename, content_type, data FROM draft_attachment
+            "SELECT filename, content_type, data, content_id FROM draft_attachment
              WHERE draft_id = ?1 ORDER BY id",
         )?;
         let rows = statement.query_map([draft_id], |row| {
@@ -452,9 +467,26 @@ impl Store {
                 filename: row.get(0)?,
                 content_type: row.get(1)?,
                 data: row.get(2)?,
+                content_id: row.get(3)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Contenido y tipo de un adjunto de un borrador.
+    pub fn draft_attachment_data(
+        &self,
+        draft_id: i64,
+        attachment_id: i64,
+    ) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT data FROM draft_attachment WHERE id = ?1 AND draft_id = ?2",
+                [attachment_id, draft_id],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     /// Deja que la versión actual suba al servidor, sin cerrar el borrador.
@@ -608,8 +640,40 @@ mod tests {
         NewAttachment {
             filename: name.to_owned(),
             content_type: "text/plain".to_owned(),
+            content_id: None,
             data: b"hola".to_vec(),
         }
+    }
+
+    #[test]
+    fn formatted_text_and_its_images_survive() {
+        let mut store = store();
+        let html = format!("<div {OWN_HTML_MARK}><p>Hola <b>Bea</b></p></div>");
+        let written = DraftContent {
+            html: Some(html.clone()),
+            ..content("Hola Bea")
+        };
+        let id = store.save_draft(None, ACCOUNT, &written).unwrap();
+        let image = NewAttachment {
+            content_id: Some("a@cuelebre".into()),
+            ..file("foto.png")
+        };
+        let added = store.add_draft_attachment(id, &image).unwrap().unwrap();
+        let draft = store.draft(id).unwrap().unwrap();
+        assert_eq!(draft.content.html, Some(html));
+        assert_eq!(
+            draft.attachments[0].content_id.as_deref(),
+            Some("a@cuelebre")
+        );
+        assert_eq!(store.draft_attachment_contents(id).unwrap(), [image]);
+        assert_eq!(
+            store.draft_attachment_data(id, added.id).unwrap().unwrap(),
+            b"hola"
+        );
+        assert_eq!(store.draft_attachment_data(id + 1, added.id).unwrap(), None);
+        // Los borradores guardados antes de que hubiera formato se siguen leyendo.
+        let old: DraftContent = serde_json::from_str(r#"{"mode":"reply","text":"hola"}"#).unwrap();
+        assert_eq!(old.html, None);
     }
 
     /// Como si la sincronización trajera esa versión de la carpeta de borradores.
@@ -780,7 +844,7 @@ mod tests {
             .unwrap();
         let draft = store.remote_draft(message).unwrap().unwrap();
         assert_eq!(draft.message_id.as_deref(), Some("b@x.test"));
-        assert!(!draft.formatted);
+        assert!(!draft.foreign);
         assert_eq!(draft.content.mode, DraftMode::Reply);
         assert_eq!(draft.content.text, "hola\n\nadi\u{f3}s");
         assert_eq!(draft.content.to[0].email, "bea@x.test");

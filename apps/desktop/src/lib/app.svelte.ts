@@ -4,6 +4,7 @@
 import { SvelteSet } from 'svelte/reactivity';
 import { api, errorText, type Account, type Address, type Attachment, type Backend, type Folder, type FolderRole, type Message, type SavedDraft, type SyncStatus, type Thread } from './api';
 import { folderName, sortFolders } from './format';
+import { settings } from './settings.svelte';
 import { ui } from './ui.svelte';
 
 export const PAGE = 50;
@@ -20,7 +21,8 @@ export type View =
 type Source = { accountId: string; folderId: number | null; offset: number; done: boolean };
 type Toast = { text: string; bad: boolean; undo: boolean };
 /** Una orden que se puede deshacer. `tasks` se resuelve cuando el núcleo la ha guardado. */
-type Undo = { accountId: string; tasks: Promise<number[]>; view: View; wasOpen: boolean };
+type TaskUndo = { accountId: string; tasks: Promise<number[]>; view: View; wasOpen: boolean };
+type Undo = TaskUndo | { run: () => Promise<void> };
 
 export const threadKey = (t: Pick<Thread, 'accountId' | 'id'>) => `${t.accountId}:${t.id}`;
 const byDate = (a: Thread, b: Thread) => (b.lastDate ?? 0) - (a.lastDate ?? 0);
@@ -43,6 +45,9 @@ class AppState {
 
   /** Borradores de todas las cuentas que aún no están en la carpeta del servidor. */
   localDrafts = $state<SavedDraft[]>([]);
+
+  /** Borradores que están saliendo: ya no se ofrecen para seguir escribiéndolos. */
+  outgoing = new SvelteSet<number>();
 
   messages = $state<Message[]>([]);
   messagesLoading = $state(false);
@@ -88,7 +93,7 @@ class AppState {
   });
 
   /** Los que tocan en la lista que se está mirando. */
-  shownDrafts = $derived(this.viewFolder?.role === 'drafts' ? this.localDrafts.filter((d) => d.accountId === this.viewFolder?.accountId) : []);
+  shownDrafts = $derived(this.viewFolder?.role === 'drafts' ? this.localDrafts.filter((d) => d.accountId === this.viewFolder?.accountId && !this.outgoing.has(d.id)) : []);
 
   title = $derived.by(() => {
     const v = this.view;
@@ -115,6 +120,7 @@ class AppState {
         // Un aviso con progreso significa que ya hay algo nuevo guardado que enseñar.
         if (s.progress) void this.#refreshSoon(s.accountId);
       });
+      await settings.load().catch(() => {});
       this.canAddGmail = await this.#api.canAddGmailAccount().catch(() => false);
       await this.loadAccounts();
     } catch (e) {
@@ -216,6 +222,28 @@ class AppState {
       if (acc) this.say(`Cuenta ${acc.email} quitada de este equipo.`);
     } catch (e) {
       this.say(errorText(e), true);
+    }
+  }
+
+  askRemoveAccount(accountId: string) {
+    const acc = this.account(accountId);
+    if (!acc) return;
+    ui.ask(
+      `¿Quitar ${acc.email} de este equipo?`,
+      'Se borran de este equipo el correo guardado de la cuenta y sus credenciales. En el servidor no se borra nada: puedes volver a añadirla cuando quieras.',
+      'Quitar la cuenta',
+      () => void this.removeAccount(accountId),
+    );
+  }
+
+  /** Cambia el nombre del remitente y la firma de una cuenta. */
+  async setIdentity(accountId: string, displayName: string, signature: string) {
+    try {
+      await this.#api.setAccountIdentity(accountId, displayName, signature);
+      const acc = this.account(accountId);
+      if (acc) Object.assign(acc, { displayName: displayName.trim(), signature });
+    } catch (e) {
+      this.say(`No se ha podido guardar el cambio de la cuenta: ${errorText(e)}`, true);
     }
   }
 
@@ -525,7 +553,7 @@ class AppState {
   async #take(t: Thread, msgs: Message[], done: string, undoable: boolean, run: (folderId: number, uids: number[]) => Promise<number>) {
     // Dos pulsaciones muy seguidas no deben mandar la misma orden dos veces.
     if (!this.threads.some((x) => threadKey(x) === threadKey(t))) return;
-    const undo: Undo = { accountId: t.accountId, tasks: Promise.resolve([]), view: this.view, wasOpen: this.openKey === threadKey(t) };
+    const undo: TaskUndo = { accountId: t.accountId, tasks: Promise.resolve([]), view: this.view, wasOpen: this.openKey === threadKey(t) };
     try {
       this.#bumpUnread(t.accountId, msgs.filter((m) => !m.flags.seen), -1);
       this.#drop(t);
@@ -545,11 +573,21 @@ class AppState {
   /** Deshace lo último que se archivó, movió o eliminó. Devuelve falso si no hay nada que deshacer. */
   undo(): boolean {
     const last = this.#undos.pop();
-    if (last) void this.#undo(last);
+    if (last) void ('run' in last ? last.run() : this.#undo(last));
     return !!last;
   }
 
-  async #undo(u: Undo) {
+  /** Ofrece deshacer algo que no es una orden sobre mensajes. Devuelve cómo retirar la oferta. */
+  offerUndo(text: string, ms: number, run: () => Promise<void>): () => void {
+    const undo: Undo = { run };
+    this.#undos.push(undo);
+    this.say(text, false, ms, true);
+    return () => {
+      this.#undos = this.#undos.filter((u) => u !== undo);
+    };
+  }
+
+  async #undo(u: TaskUndo) {
     try {
       const tasks = await u.tasks.catch(() => null);
       // La propia orden falló: ya se ha contado y no hay nada que deshacer.

@@ -38,14 +38,19 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 
 Leer el correo de las cuentas guardadas, buscar, marcar como leído o
 destacado, archivar, mover y enviar a la papelera, con sincronización en
-segundo plano. También redactar, responder y reenviar en texto plano, con
-adjuntos (25 MB en total) y sugerencias de personas con las que ya hay correo.
+segundo plano. También redactar, responder y reenviar con
+formato, imágenes dentro del texto, firma por cuenta, adjuntos (25 MB en total)
+y sugerencias de personas con las que ya hay correo.
 
 Lo que se escribe se guarda solo: en el equipo tras cada pausa, y en la carpeta
 de borradores del servidor al cerrar el redactor o tras un rato sin escribir.
+Al enviar, el mensaje espera unos segundos por si se quiere deshacer; si se
+cierra el programa mientras tanto, sale antes de cerrar.
 
 Los fallos de la interfaz salen por la terminal con el prefijo `[interfaz]`.
 
 El HTML de un correo no es de fiar: se pinta en un marco aislado, sin scripts
 y sin acceso a la red salvo que el usuario pida cargar las imágenes. Los
-enlaces se abren en el navegador del sistema.
+enlaces se abren en el navegador del sistema. En el redactor, el mensaje citado
+va en el mismo tipo de marco y del resto solo queda lo que admite el esquema
+del editor (`src/lib/richtext.ts`).

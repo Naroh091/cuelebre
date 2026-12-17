@@ -4,16 +4,40 @@ import { app } from './app.svelte';
 import { compose } from './compose.svelte';
 import { ui } from './ui.svelte';
 
-export type Command = 'new' | 'reply' | 'replyAll' | 'trash';
+export type Command = 'new' | 'reply' | 'replyAll' | 'trash' | 'prefs';
 
 export const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 export const KEYS: Record<Command, string> = mac
-  ? { new: '⌘N', reply: '⌘R', replyAll: '⇧⌘R', trash: '⌫' }
-  : { new: 'Ctrl N', reply: 'Ctrl R', replyAll: 'Ctrl Mayús R', trash: 'Supr' };
+  ? { new: '⌘N', reply: '⌘R', replyAll: '⇧⌘R', trash: '⌫', prefs: '⌘,' }
+  : { new: 'Ctrl N', reply: 'Ctrl R', replyAll: 'Ctrl Mayús R', trash: 'Supr', prefs: 'Ctrl ,' };
+
+/** Para la lista de las preferencias: qué hace y con qué teclas. */
+export const SHORTCUTS: [string, ...string[]][] = [
+  ['Redactar', KEYS.new],
+  ['Responder', KEYS.reply],
+  ['Responder a todos', KEYS.replyAll],
+  ['Reenviar', 'F'],
+  ['Enviar', mac ? '⌘Intro' : 'Ctrl Intro'],
+  ['Conversación siguiente', 'J', '↓'],
+  ['Conversación anterior', 'K', '↑'],
+  ['Archivar', 'E'],
+  ['Mover a una carpeta', 'V'],
+  ['Destacar', 'S'],
+  ['Marcar como leída o no leída', 'U'],
+  ['Deshacer', mac ? '⌘Z' : 'Ctrl Z'],
+  ['Buscar', '/'],
+  ['Paleta de órdenes', mac ? '⌘K' : 'Ctrl K'],
+  ['Preferencias', KEYS.prefs],
+];
 
 export function runCommand(c: Command) {
   // Con un diálogo, la paleta o la vista rápida delante, no se abre nada por detrás.
-  if (app.paletteOpen || ui.confirm || app.introId || app.quick || !app.accounts.length) return;
+  if (app.paletteOpen || ui.confirm || ui.prefs || app.introId) return;
+  if (c === 'prefs') {
+    ui.prefs = 'write';
+    return;
+  }
+  if (app.quick || !app.accounts.length) return;
   if (c === 'trash') {
     // Escribiendo, esa tecla borra texto, aunque la orden venga del menú.
     if (app.openThread && !document.activeElement?.closest('input, textarea, select, [contenteditable]')) void app.trash(app.openThread);
@@ -32,6 +56,7 @@ export function commandFor(e: KeyboardEvent): Command | null {
   if (e.altKey || !(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return null;
   const k = e.key.toLowerCase();
   if (k === 'n' && !e.shiftKey) return 'new';
+  if (k === ',') return 'prefs';
   if (k === 'r') return e.shiftKey ? 'replyAll' : 'reply';
   return null;
 }

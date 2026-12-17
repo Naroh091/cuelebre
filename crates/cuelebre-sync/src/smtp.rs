@@ -11,6 +11,8 @@ use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use mail_builder::MessageBuilder;
 use mail_builder::headers::address::Address as BuilderAddress;
+use mail_builder::headers::content_type::ContentType;
+use mail_builder::mime::MimePart;
 
 use crate::imap::{Auth, Security};
 
@@ -30,6 +32,8 @@ pub struct SmtpConfig {
 pub struct OutgoingAttachment {
     pub filename: String,
     pub content_type: String,
+    /// Si es una imagen del HTML, con qué nombre (`cid:`) se refiere a ella.
+    pub content_id: Option<String>,
     pub data: Vec<u8>,
 }
 
@@ -96,8 +100,7 @@ fn build(message: &OutgoingMessage, message_id: &str, with_bcc: bool) -> Result<
     let mut builder = MessageBuilder::new()
         .message_id(message_id.to_owned())
         .from(builder_address(from))
-        .subject(message.subject.as_str())
-        .text_body(message.text.as_str());
+        .subject(message.subject.as_str());
     if !message.to.is_empty() {
         builder = builder.to(builder_list(&message.to));
     }
@@ -107,23 +110,60 @@ fn build(message: &OutgoingMessage, message_id: &str, with_bcc: bool) -> Result<
     if with_bcc && !message.bcc.is_empty() {
         builder = builder.bcc(builder_list(&message.bcc));
     }
-    if let Some(html) = &message.html {
-        builder = builder.html_body(html.as_str());
-    }
     if let Some(in_reply_to) = &message.in_reply_to {
         builder = builder.in_reply_to(in_reply_to.clone());
     }
     if !message.references.is_empty() {
         builder = builder.references(message.references.clone());
     }
-    for attachment in &message.attachments {
-        builder = builder.attachment(
-            attachment.content_type.as_str(),
-            attachment.filename.as_str(),
-            attachment.data.as_slice(),
-        );
+    Ok(builder.body(body(message)).write_to_vec()?)
+}
+
+/// Cuerpo del mensaje: texto y HTML como alternativas, las imágenes del HTML
+/// junto a él y, fuera de todo eso, los adjuntos.
+fn body(message: &OutgoingMessage) -> MimePart<'_> {
+    // Una imagen que el HTML ya no usa no se envía; sin HTML es un adjunto más.
+    let used = |id: &str| {
+        message
+            .html
+            .as_ref()
+            .is_some_and(|html| html.contains(&format!("cid:{id}")))
+    };
+    let mut images = Vec::new();
+    let mut files = Vec::new();
+    for file in &message.attachments {
+        let part = MimePart::new(file.content_type.as_str(), file.data.as_slice());
+        match &file.content_id {
+            Some(id) if used(id) => images.push(
+                part.header(
+                    "Content-Disposition",
+                    ContentType::new("inline").attribute("filename", file.filename.as_str()),
+                )
+                .cid(id.as_str()),
+            ),
+            Some(_) if message.html.is_some() => {}
+            _ => files.push(part.attachment(file.filename.as_str())),
+        }
     }
-    Ok(builder.write_to_vec()?)
+    let text = MimePart::new("text/plain", message.text.as_str());
+    let content = match &message.html {
+        None => text,
+        Some(html) => {
+            let html = MimePart::new("text/html", html.as_str());
+            let html = if images.is_empty() {
+                html
+            } else {
+                images.insert(0, html);
+                MimePart::new("multipart/related", images)
+            };
+            MimePart::new("multipart/alternative", vec![text, html])
+        }
+    };
+    if files.is_empty() {
+        return content;
+    }
+    files.insert(0, content);
+    MimePart::new("multipart/mixed", files)
 }
 
 /// Construye la versión de un borrador que se guarda en el servidor. No hace
@@ -259,6 +299,7 @@ mod tests {
             attachments: vec![OutgoingAttachment {
                 filename: "nota año.txt".into(),
                 content_type: "text/plain".into(),
+                content_id: None,
                 data: b"contenido".to_vec(),
             }],
         }
@@ -288,6 +329,48 @@ mod tests {
             Some("nota año.txt")
         );
         assert_eq!(parsed.attachments[0].size, 9);
+    }
+
+    #[test]
+    fn images_of_the_text_travel_inside_it() {
+        let image = |id: &str| OutgoingAttachment {
+            filename: "foto año.png".into(),
+            content_type: "image/png".into(),
+            content_id: Some(id.into()),
+            data: vec![1, 2, 3],
+        };
+        let mut message = sample();
+        message.html = Some("<p>Mira: <img src=\"cid:usada@x\"></p>".into());
+        message.attachments.push(image("usada@x"));
+        message.attachments.push(image("borrada@x"));
+        let raw = build(&message, "id-3@cuelebre.test", true).unwrap();
+        let parsed = mime::parse("cuenta", &raw).unwrap();
+        let found: Vec<_> = parsed
+            .attachments
+            .iter()
+            .map(|a| (a.filename.as_deref(), a.content_id.as_deref(), a.inline))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Some("foto año.png"), Some("usada@x"), true),
+                (Some("nota año.txt"), None, false)
+            ]
+        );
+        assert!(parsed.text.unwrap().contains("¡Gracias, José!"));
+        let wire = String::from_utf8_lossy(&raw);
+        let order = [
+            "multipart/mixed",
+            "multipart/alternative",
+            "multipart/related",
+        ]
+        .map(|kind| wire.find(kind).unwrap());
+        assert!(order.is_sorted());
+
+        // Sin HTML no hay texto que la enseñe, pero tampoco se pierde.
+        message.html = None;
+        let raw = build(&message, "id-4@cuelebre.test", true).unwrap();
+        assert_eq!(mime::parse("cuenta", &raw).unwrap().attachments.len(), 3);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 // Fechas en segundos Unix. Los errores de las órdenes llegan como texto en español listo para mostrar.
 
 export type Address = { name: string | null; email: string };
-export type Account = { id: string; email: string; displayName: string; provider: string };
+export type Account = { id: string; email: string; displayName: string; provider: string; /** En HTML; vacía si no hay. */ signature: string };
 export type FolderRole =
   | 'inbox'
   | 'sent'
@@ -38,8 +38,11 @@ export type Thread = {
   attachmentCount: number;
   participants: Address[];
 };
-/** `index` identifica la parte dentro del mensaje; `openable`, si se puede abrir con el programa del sistema. */
-export type Attachment = { index: number; filename: string | null; contentType: string; size: number; inline: boolean; openable: boolean };
+/**
+ * `index` identifica la parte dentro del mensaje; `inline`, si la enseña el propio texto, que la llama `cid:` más `contentId`;
+ * `openable`, si se puede abrir con el programa del sistema.
+ */
+export type Attachment = { index: number; filename: string | null; contentType: string; size: number; inline: boolean; contentId: string | null; openable: boolean };
 export type Message = {
   id: number;
   folderId: number;
@@ -65,7 +68,7 @@ export type SyncProgress = { folder: string | null; folderNumber: number; folder
 export type SyncStatus = { accountId: string; state: SyncState; message: string | null; lastSync: number | null; progress: SyncProgress | null };
 export type Mark = 'seen' | 'flagged';
 export type DraftMode = 'new' | 'reply' | 'replyAll' | 'forward';
-/** Lo escrito en el redactor. Solo texto plano; el remitente lo pone el núcleo (la cuenta). */
+/** Lo escrito en el redactor, con formato y en texto plano. El remitente lo pone el núcleo (la cuenta). */
 export type DraftInput = {
   accountId: string;
   mode: DraftMode;
@@ -74,13 +77,15 @@ export type DraftInput = {
   bcc: Address[];
   subject: string;
   text: string;
+  html: string | null;
   /** `id` del mensaje al que se responde (el núcleo pone las cabeceras del hilo); nulo en mensajes nuevos y reenvíos. */
   replyToMessageId: number | null;
 };
-export type DraftFile = { id: number; filename: string; contentType: string; size: number };
-/** Un borrador guardado. `formatted`: trae formato de otro programa, que aquí se perdería al cambiarlo. */
-export type SavedDraft = Omit<DraftInput, 'replyToMessageId'> & { id: number; files: DraftFile[]; updatedAt: number; formatted: boolean };
-export type SendResult = { warning: string | null };
+export type DraftFile = { id: number; filename: string; contentType: string; size: number; /** Si es una imagen del texto, cómo la llama. */ contentId: string | null };
+/** Un borrador guardado. `foreign`: se escribió en otro programa y puede traer formato que aquí se pierda. */
+export type SavedDraft = Omit<DraftInput, 'replyToMessageId'> & { id: number; files: DraftFile[]; updatedAt: number; foreign: boolean };
+/** Cómo acabó un envío. Con `error` no se ha enviado nada y el mensaje sigue en Borradores; con `warning`, sí salió. */
+export type SentEvent = { draftId: number; accountId: string; error: string | null; warning: string | null };
 export type SyncedEvent = { accountId: string; added: number; removed: number; flagsUpdated: number };
 
 /** Lo que ofrece un backend, sea el real o el de mentira. */
@@ -119,12 +124,20 @@ export interface Backend {
   closeDraft(draftId: number): Promise<void>;
   /** Lo borra de este equipo y del servidor. */
   discardDraft(draftId: number): Promise<void>;
-  attachFile(draftId: number, file: File): Promise<DraftFile>;
-  /** Añade los adjuntos de otro mensaje (para reenviarlo). */
-  attachFromMessage(draftId: number, messageId: number): Promise<DraftFile[]>;
+  /** Con `cid`, es una imagen del texto. */
+  attachFile(draftId: number, file: File, cid?: string): Promise<DraftFile>;
+  draftFileData(draftId: number, fileId: number): Promise<ArrayBuffer>;
+  /** Añade los adjuntos de otro mensaje para reenviarlo o, con `imagesOnly`, solo las imágenes que enseña su texto, para citarlo. */
+  attachFromMessage(draftId: number, messageId: number, imagesOnly: boolean): Promise<DraftFile[]>;
   detachFile(draftId: number, fileId: number): Promise<void>;
-  /** Rechaza con un texto en español si no se envió nada. Si resuelve con `warning`, el mensaje sí salió. */
-  sendDraft(draftId: number): Promise<SendResult>;
+  /** Lo pone a la espera de salir dentro de `delay` segundos. Cómo acaba llega con `onSent`. */
+  sendDraft(draftId: number, delay: number): Promise<void>;
+  /** Deshace un envío en espera. Falso si ya ha salido. */
+  cancelSend(draftId: number): Promise<boolean>;
+  setAccountIdentity(accountId: string, displayName: string, signature: string): Promise<void>;
+  /** Ajustes que se han cambiado alguna vez. */
+  listSettings(): Promise<Record<string, unknown>>;
+  setSetting(key: string, value: unknown): Promise<void>;
   /** Personas conocidas que encajan con lo escrito, de más a menos probable. */
   suggestAddresses(text: string, limit: number): Promise<Address[]>;
   /** Contenido de un adjunto. La primera vez se pide al servidor. */
@@ -134,6 +147,7 @@ export interface Backend {
   openAttachment(messageId: number, index: number): Promise<void>;
   onSynced(handler: (e: SyncedEvent) => void): Promise<() => void>;
   onSyncStatus(handler: (s: SyncStatus) => void): Promise<() => void>;
+  onSent(handler: (e: SentEvent) => void): Promise<() => void>;
 }
 
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -166,19 +180,25 @@ async function tauriBackend(): Promise<Backend> {
     closeDraft: (draftId) => invoke<void>('close_draft', { draftId }),
     discardDraft: (draftId) => invoke<void>('discard_draft', { draftId }),
     // El contenido viaja en bruto; las cabeceras solo admiten ASCII, y URLSearchParams lo garantiza.
-    attachFile: async (draftId, file) =>
+    attachFile: async (draftId, file, cid) =>
       invoke<DraftFile>('attach_file', await file.arrayBuffer(), {
-        headers: { 'x-file': new URLSearchParams({ draft: String(draftId), name: file.name, type: file.type }).toString() },
+        headers: { 'x-file': new URLSearchParams({ draft: String(draftId), name: file.name, type: file.type, ...(cid ? { cid } : {}) }).toString() },
       }),
-    attachFromMessage: (draftId, messageId) => invoke<DraftFile[]>('attach_from_message', { draftId, messageId }),
+    draftFileData: (draftId, fileId) => invoke<ArrayBuffer>('draft_file_data', { draftId, fileId }),
+    attachFromMessage: (draftId, messageId, imagesOnly) => invoke<DraftFile[]>('attach_from_message', { draftId, messageId, imagesOnly }),
     detachFile: (draftId, fileId) => invoke<void>('detach_file', { draftId, fileId }),
-    sendDraft: (draftId) => invoke<SendResult>('send_draft', { draftId }),
+    sendDraft: (draftId, delay) => invoke<void>('send_draft', { draftId, delay }),
+    cancelSend: (draftId) => invoke<boolean>('cancel_send', { draftId }),
+    setAccountIdentity: (accountId, displayName, signature) => invoke<void>('set_account_identity', { accountId, displayName, signature }),
+    listSettings: () => invoke<Record<string, unknown>>('list_settings'),
+    setSetting: (key, value) => invoke<void>('set_setting', { key, value }),
     suggestAddresses: (text, limit) => invoke<Address[]>('suggest_addresses', { text, limit }),
     attachmentData: (messageId, index) => invoke<ArrayBuffer>('attachment_data', { messageId, index }),
     saveAttachment: (messageId, index) => invoke<string>('save_attachment', { messageId, index }),
     openAttachment: (messageId, index) => invoke<void>('open_attachment', { messageId, index }),
     onSynced: (handler) => listen<SyncedEvent>('cuelebre://synced', (e) => handler(e.payload)),
     onSyncStatus: (handler) => listen<SyncStatus>('cuelebre://sync-status', (e) => handler(e.payload)),
+    onSent: (handler) => listen<SentEvent>('cuelebre://sent', (e) => handler(e.payload)),
   };
 }
 
