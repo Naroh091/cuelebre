@@ -128,6 +128,11 @@
       case 'e':
         if (t) void app.archive(t);
         break;
+      case 'Delete':
+      case 'Backspace':
+        // Sin repetición: dejar la tecla pulsada no debe llevarse varias conversaciones.
+        if (!e.repeat) runCommand('trash');
+        break;
       case '#':
         if (t) void app.trash(t);
         break;
@@ -311,6 +316,8 @@
     border-radius: 0 var(--r3) var(--r3) var(--r3);
   }
   .split {
+    position: relative;
+    overflow: hidden;
     display: flex;
     flex: 1;
     min-width: 0;

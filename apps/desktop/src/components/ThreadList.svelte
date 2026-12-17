@@ -84,6 +84,8 @@
   }
   .list {
     flex: 1;
+    position: relative;
+    overflow-x: hidden;
     padding: 6px 6px 8px;
     display: flex;
     flex-direction: column;

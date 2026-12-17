@@ -4,6 +4,7 @@
 import { SvelteSet } from 'svelte/reactivity';
 import { api, errorText, type Account, type Address, type Attachment, type Backend, type Draft, type SendResult, type Folder, type FolderRole, type Message, type SyncStatus, type Thread } from './api';
 import { folderName, sortFolders } from './format';
+import { ui } from './ui.svelte';
 
 export const PAGE = 50;
 
@@ -463,13 +464,36 @@ class AppState {
     if (this.cursorKey === key) this.cursorKey = next ? threadKey(next) : null;
   }
 
+  /**
+   * Elimina una conversación aquí y en el servidor. Va a la papelera; si ya está en ella, o la cuenta no tiene,
+   * se borra para siempre y antes se pregunta.
+   */
   async trash(t: Thread) {
     try {
       const msgs = await this.#messagesOf(t);
+      const bin = this.roleFolder(t.accountId, 'trash');
+      const outside = msgs.filter((m) => m.folderId !== bin?.id);
+      if (bin && outside.length && this.#contextFolder(t) !== bin.id) return await this.#trashNow(t, outside, 'Enviada a la papelera.');
+      const gone = bin ? msgs.filter((m) => m.folderId === bin.id) : msgs;
+      if (!gone.length) return;
+      const n = gone.length === 1 ? 'Se borrará 1 mensaje' : `Se borrarán ${gone.length} mensajes`;
+      ui.ask(
+        '¿Borrar la conversación para siempre?',
+        `${n} de este equipo y del servidor, y no se podrá recuperar.${bin ? '' : ' Esta cuenta no tiene papelera.'}`,
+        'Borrar para siempre',
+        () => void this.#trashNow(t, gone, 'Borrada para siempre.'),
+      );
+    } catch (e) {
+      await this.#failed(e, t.accountId);
+    }
+  }
+
+  async #trashNow(t: Thread, msgs: Message[], done: string) {
+    try {
       this.#bumpUnread(t.accountId, msgs.filter((m) => !m.flags.seen), -1);
       this.#drop(t);
       await this.#perFolder(msgs, (folderId, uids) => this.#api.trashMessages(t.accountId, folderId, uids));
-      this.say('Enviada a la papelera.');
+      this.say(done);
     } catch (e) {
       await this.#failed(e, t.accountId);
     }
@@ -478,6 +502,11 @@ class AppState {
   /** Destino de «Archivar»: la carpeta con papel de archivo y, si no existe (Gmail), «Todo el correo». */
   archiveFolder(accountId: string): Folder | null {
     return this.roleFolder(accountId, 'archive') ?? this.roleFolder(accountId, 'all');
+  }
+
+  canArchive(t: Thread): boolean {
+    const dest = this.archiveFolder(t.accountId);
+    return !!dest && dest.id !== this.#contextFolder(t);
   }
 
   async archive(t: Thread) {

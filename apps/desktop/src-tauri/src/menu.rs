@@ -15,6 +15,9 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ("new", "Redactar", "Cmd+N"),
     ("reply", "Responder", "Cmd+R"),
     ("replyAll", "Responder a todos", "Cmd+Shift+R"),
+    // Esta la atiende la interfaz. WebKit no la pasa al menú, así que no
+    // funciona con el foco dentro de un correo HTML.
+    ("trash", "Eliminar", "Backspace"),
 ];
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {

@@ -25,7 +25,7 @@
     if (t) {
       const about = `«${t.subject || 'sin asunto'}»`;
       if (app.archiveFolder(t.accountId)) out.push({ label: `Archivar ${about}`, icon: 'archive', key: 'E', run: () => void app.archive(t) });
-      out.push({ label: `Enviar a la papelera ${about}`, icon: 'trash', key: '#', run: () => void app.trash(t) });
+      out.push({ label: `Eliminar ${about}`, icon: 'trash', key: '#', run: () => void app.trash(t) });
       out.push({ label: t.flaggedCount ? `Quitar de destacados ${about}` : `Destacar ${about}`, icon: 'star', key: 'S', run: () => void app.toggleFlag(t) });
       out.push({ label: t.unreadCount ? `Marcar como leído ${about}` : `Marcar como no leído ${about}`, icon: 'mail', key: 'U', run: () => void app.toggleSeen(t) });
       for (const f of app.sortedFolders(t.accountId)) {

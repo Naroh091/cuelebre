@@ -3,6 +3,7 @@
   import { app } from '../lib/app.svelte';
   import type { Thread } from '../lib/api';
   import { accountColor, addrName, initials, relTime, shortName } from '../lib/format';
+  import { swipe } from '../lib/swipe';
   import Icon from './Icon.svelte';
 
   let { thread: t, open, cursor, showAccount }: { thread: Thread; open: boolean; cursor: boolean; showAccount: boolean } = $props();
@@ -35,6 +36,7 @@
 
 <div
   class="row"
+  use:swipe={() => t}
   class:unread
   class:sel={open}
   class:cur={cursor}

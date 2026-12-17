@@ -1,20 +1,23 @@
-// Atajos de redactar y responder: ⌘ en macOS y Ctrl en el resto.
+// Atajos de redactar, responder y eliminar: ⌘ en macOS y Ctrl en el resto.
 import { inTauri } from './api';
 import { app } from './app.svelte';
 import { compose } from './compose.svelte';
 import { ui } from './ui.svelte';
 
-export type Command = 'new' | 'reply' | 'replyAll';
+export type Command = 'new' | 'reply' | 'replyAll' | 'trash';
 
 export const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 export const KEYS: Record<Command, string> = mac
-  ? { new: '⌘N', reply: '⌘R', replyAll: '⇧⌘R' }
-  : { new: 'Ctrl N', reply: 'Ctrl R', replyAll: 'Ctrl Mayús R' };
+  ? { new: '⌘N', reply: '⌘R', replyAll: '⇧⌘R', trash: '⌫' }
+  : { new: 'Ctrl N', reply: 'Ctrl R', replyAll: 'Ctrl Mayús R', trash: 'Supr' };
 
 export function runCommand(c: Command) {
   // Con un diálogo, la paleta o la vista rápida delante, no se abre nada por detrás.
   if (app.paletteOpen || ui.confirm || app.introId || app.quick || !app.accounts.length) return;
-  if (c === 'new') compose.startNew();
+  if (c === 'trash') {
+    // Escribiendo, esa tecla borra texto, aunque la orden venga del menú.
+    if (app.openThread && !document.activeElement?.closest('input, textarea, select, [contenteditable]')) void app.trash(app.openThread);
+  } else if (c === 'new') compose.startNew();
   else compose.respondLast(c);
 }
 
@@ -27,7 +30,7 @@ export function commandFor(e: KeyboardEvent): Command | null {
   return null;
 }
 
-/** En la aplicación de macOS estos atajos son del menú (src-tauri/src/menu.rs), que avisa con un evento. */
+/** En la aplicación de macOS los atajos con ⌘ son del menú (src-tauri/src/menu.rs), que avisa con un evento. */
 export const fromMenu = inTauri && mac;
 
 export async function listenMenu(): Promise<void> {

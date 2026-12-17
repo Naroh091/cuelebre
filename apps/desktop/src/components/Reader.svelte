@@ -5,6 +5,7 @@
   import { folderIcon, folderName } from '../lib/format';
   import { KEYS } from '../lib/shortcuts';
   import { look } from '../lib/look.svelte';
+  import { swipe } from '../lib/swipe';
   import { ui } from '../lib/ui.svelte';
   import Composer from './Composer.svelte';
   import Icon from './Icon.svelte';
@@ -40,7 +41,7 @@
   }
 </script>
 
-<article class="reader veiled" aria-label="Lectura">
+<article use:swipe={() => (app.quick || compose.place === 'inline' || compose.place === 'panel' ? null : t)} class="reader veiled" aria-label="Lectura">
   {#if compose.place === 'parked'}
     <div class="parked" role="status">
       <Icon name="draft" /><span>Tienes un mensaje a medio escribir{compose.draft?.subject ? `: «${compose.draft.subject}»` : ''}.</span>
@@ -61,7 +62,7 @@
       <h1 class="rsubj">{t.subject || '(sin asunto)'}</h1>
       <div class="rtools" role="toolbar" aria-label="Acciones sobre la conversación">
         <button class="ib" onclick={() => app.archive(t)} disabled={!app.archiveFolder(t.accountId)} aria-label="Archivar" title="Archivar (E)"><Icon name="archive" /></button>
-        <button class="ib" onclick={() => app.trash(t)} aria-label="Enviar a la papelera" title="Enviar a la papelera (#)"><Icon name="trash" /></button>
+        <button class="ib" onclick={() => app.trash(t)} aria-label="Eliminar" title={`Eliminar (${KEYS.trash})`}><Icon name="trash" /></button>
         <button class="ib" onclick={moveMenu} aria-haspopup="menu" aria-label="Mover a una carpeta" title="Mover a una carpeta (V)" id="movebtn"><Icon name="move" /></button>
         <button class="ib star" onclick={() => app.toggleFlag(t)} aria-pressed={t.flaggedCount > 0} aria-label={t.flaggedCount > 0 ? 'Quitar de destacados' : 'Destacar'} title="Destacar (S)">
           <Icon name="star" filled={t.flaggedCount > 0} />

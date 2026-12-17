@@ -84,6 +84,47 @@ code {
   scrollbar-color: var(--line) transparent;
 }
 
+/* Deslizar una conversación (lib/swipe.ts): la acción asoma por debajo y toma color cuando ya basta con soltar */
+.swiping {
+  position: relative;
+  z-index: 1;
+  background-color: var(--bg2) !important;
+}
+.swipe-under {
+  position: absolute;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  font-weight: 600;
+  color: var(--ink2);
+  background: var(--bg3);
+  transition:
+    background-color 0.12s,
+    color 0.12s;
+}
+.swipe-under[data-kind='trash'] {
+  flex-direction: row-reverse;
+}
+.swipe-under.armed {
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+.swipe-under.armed[data-kind='trash'] {
+  color: var(--bad);
+  background: var(--bad-bg);
+}
+.swipe-under svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* Botón de icono */
 .ib {
   display: inline-grid;
