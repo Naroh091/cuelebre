@@ -925,6 +925,20 @@ fn assistant_client(store: &Store, config: &AiConfig, accounts: &[String]) -> Cl
 
 /// El correo que la IA puede leer según las preferencias: solo las cuentas
 /// con permiso, sin las carpetas ni los remitentes apartados.
+/// Añade a un fallo la sospecha de que el modelo no usa herramientas.
+///
+/// La prueba de conexión es una sola petición, con un modelo concreto, y
+/// puede equivocarse: no impide intentarlo, solo explica un fallo.
+pub(crate) fn tools_hint(service: &Service, error: String) -> String {
+    if service.endpoint.capabilities().tools || error == AiError::Cancelled.to_string() {
+        return error;
+    }
+    format!(
+        "{error} En la prueba de conexión, este servicio no usó herramientas: puede que «{}» no sepa. Si es así, elige otro modelo en Preferencias › IA.",
+        service.name
+    )
+}
+
 pub(crate) fn ai_scope(store: &Store, config: &AiConfig) -> Scope {
     let all: Vec<String> = store
         .accounts()
@@ -1086,12 +1100,6 @@ pub async fn ai_ask(
         return Err("Escribe una pregunta.".to_owned());
     }
     let service = service(&state, Purpose::Capable)?;
-    if !service.endpoint.capabilities().tools {
-        return Err(format!(
-            "«{}» no sabe usar herramientas, y el asistente las necesita para buscar en tu correo. Prueba la conexión en Preferencias › IA o elige otro modelo.",
-            service.name
-        ));
-    }
     let (client, me, today) = {
         let store = state.store.lock().map_err(text)?;
         let client = assistant_client(&store, &service.config, &account_ids);
@@ -1192,6 +1200,7 @@ pub async fn ai_ask(
     let finished = match finished {
         Ok(finished) => finished,
         Err(error) => {
+            let error = tools_hint(&service, error);
             // La conversación vuelve a como estaba antes de esta pregunta.
             request.messages.truncate(before);
             state.ai.chats.lock().map_err(text)?.insert(

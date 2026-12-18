@@ -94,6 +94,8 @@ export function mockViews(): Part {
       find(id).pinned = pinned;
     },
     async viewDelete(id) {
+      // Tarda un poco, como puede tardar la de verdad.
+      await new Promise((done) => setTimeout(done, 900));
       const i = views.findIndex((v) => v.id === id);
       if (i >= 0) views.splice(i, 1);
     },

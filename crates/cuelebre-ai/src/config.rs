@@ -119,8 +119,11 @@ impl Endpoint {
     pub fn capabilities(&self) -> Capabilities {
         self.capabilities.unwrap_or(match self.kind {
             Kind::Anthropic => Capabilities::ALL,
+            // Sin probar no se sabe; las herramientas se intentan, que es
+            // como se averigua. El esquema no: hay servicios que lo rechazan.
             _ => Capabilities {
                 stream: true,
+                tools: true,
                 ..Capabilities::default()
             },
         })

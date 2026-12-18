@@ -70,7 +70,7 @@
     try {
       const probe = await (await api()).aiTestEndpoint(id, model);
       const can = probe.capabilities;
-      const missing = can && !can.tools ? ' No sabe usar herramientas: el asistente no funcionará con este modelo.' : '';
+      const missing = can && !can.tools ? ' En esta prueba no ha usado herramientas: puede que el asistente y el constructor de Views no funcionen con este modelo.' : '';
       tested[id] = { ok: true, text: `Conecta.${probe.models.length ? ` Ofrece ${probe.models.length} ${probe.models.length === 1 ? 'modelo' : 'modelos'}.` : ''}${missing}` };
     } catch (e) {
       tested[id] = { ok: false, text: errorText(e) };

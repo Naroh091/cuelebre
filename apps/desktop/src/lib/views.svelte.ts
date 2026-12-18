@@ -42,9 +42,12 @@ class ViewsState {
   #api!: Backend;
   #sources = new Map<string, string>();
 
-  pages = $derived(this.list.filter((v) => v.manifest.placement === 'page'));
+  /** Las que se están borrando: siguen en la lista, pero ya no se usan. */
+  leaving = $state<number[]>([]);
+
+  pages = $derived(this.list.filter((v) => v.manifest.placement === 'page' && !this.leaving.includes(v.id)));
   /** Las de panel que el usuario quiere ver junto a las conversaciones. */
-  panels = $derived(this.list.filter((v) => v.manifest.placement === 'panel' && v.pinned));
+  panels = $derived(this.list.filter((v) => v.manifest.placement === 'panel' && v.pinned && !this.leaving.includes(v.id)));
 
   async start() {
     this.#api = await api();
@@ -117,8 +120,17 @@ class ViewsState {
   }
 
   async remove(v: View) {
-    await this.#api.viewDelete(v.id);
+    if (this.leaving.includes(v.id)) return;
+    // Deja de usarse al momento; el borrado sigue por detrás.
+    this.leaving = [...this.leaving, v.id];
     if (this.screen && 'id' in this.screen && this.screen.id === v.id) this.screen = { kind: 'home' };
+    if (this.consent?.id === v.id) this.consent = null;
+    try {
+      await this.#api.viewDelete(v.id);
+      this.list = this.list.filter((x) => x.id !== v.id);
+    } finally {
+      this.leaving = this.leaving.filter((id) => id !== v.id);
+    }
     await this.load();
   }
 

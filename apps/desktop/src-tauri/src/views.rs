@@ -93,8 +93,15 @@ pub fn view_pin(state: State<'_, AppState>, id: i64, pinned: bool) -> CommandRes
 }
 
 #[tauri::command]
-pub fn view_delete(state: State<'_, AppState>, id: i64) -> CommandResult<()> {
-    with_store(&state, |store| store.delete_view(id))
+pub async fn view_delete(app: AppHandle, id: i64) -> CommandResult<()> {
+    // Fuera del hilo de la ventana: si la base de datos está ocupada, lo que
+    // espera es el borrado y no la interfaz.
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        with_store(&state, |store| store.delete_view(id))
+    })
+    .await
+    .map_err(text)?
 }
 
 #[tauri::command]
@@ -478,12 +485,6 @@ pub async fn view_build(
         return Err("Cuenta qué quieres que haga la View.".to_owned());
     }
     let service = ai::service(&state, Purpose::Capable)?;
-    if !service.endpoint.capabilities().tools {
-        return Err(format!(
-            "«{}» no sabe usar herramientas, y hacen falta para construir Views. Elige otro modelo en Preferencias › IA, o escribe la View a mano.",
-            service.name
-        ));
-    }
     let Build { mut request, spent } = state
         .ai
         .builds
@@ -579,7 +580,7 @@ pub async fn view_build(
         Err(error) => {
             request.messages.truncate(before);
             keep(request, spent);
-            Err(error)
+            Err(ai::tools_hint(&service, error))
         }
     }
 }

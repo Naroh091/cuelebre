@@ -102,7 +102,7 @@
     {#if views.list.length}
       <ul class="mine">
         {#each views.list as v (v.id)}
-          <li>
+          <li class:going={views.leaving.includes(v.id)} aria-busy={views.leaving.includes(v.id)}>
             <div class="what">
               {#if renaming?.id === v.id}
                 <input type="text" bind:value={renaming.name} aria-label="Nombre de la View" use:focused onblur={() => (renaming = null)} onkeydown={(e) => (e.key === 'Enter' ? void rename() : e.key === 'Escape' && (renaming = null))} maxlength="60" />
@@ -116,7 +116,9 @@
               </small>
             </div>
             <div class="acts">
-              {#if removing === v.id}
+              {#if views.leaving.includes(v.id)}
+                <span class="busy" role="status"><i class="spin" aria-hidden="true"></i>Borrando…</span>
+              {:else if removing === v.id}
                 <span class="sure">¿Borrarla, con sus datos?</span>
                 <button class="btn sm" onclick={() => ((removing = null), act(() => views.remove(v), 'Borrada.'))}>Borrar</button>
                 <button class="btn sm" onclick={() => (removing = null)}>No</button>
@@ -348,5 +350,33 @@
     transform: scale(0.5);
     margin: 0 auto;
     transform-origin: 50% 0;
+  }
+  .going .what {
+    opacity: 0.5;
+  }
+  .busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--mut);
+  }
+  .spin {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in srgb, currentColor 25%, transparent);
+    border-top-color: currentColor;
+    animation: turn 0.8s linear infinite;
+  }
+  @keyframes turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spin {
+      animation-duration: 2.4s;
+    }
   }
 </style>
