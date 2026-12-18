@@ -12,6 +12,8 @@
   import Icon from './Icon.svelte';
   import MessageView from './MessageView.svelte';
   import QuickLook from './QuickLook.svelte';
+  import QuickReplies from './QuickReplies.svelte';
+  import ThreadSummary from './ThreadSummary.svelte';
 
   const t = $derived(app.openThread);
   // app.messages sigue en orden cronológico; solo se invierte al pintar.
@@ -91,6 +93,7 @@
           <button class="btn sm" onclick={() => app.retryOpen()}>Reintentar</button>
         </div>
       {:else}
+        {#if !onlyDraft && read.length}<ThreadSummary thread={t} />{/if}
         {#if replyFirst && compose.place === 'inline' && compose.draft}
           <Composer draft={compose.draft} inline first />
         {/if}
@@ -99,6 +102,7 @@
         {:else}
           <p class="state">Esta conversación no tiene mensajes en este equipo.</p>
         {/each}
+        {#if !onlyDraft && read.length && compose.place !== 'inline'}<QuickReplies thread={t} />{/if}
         {#if !replyFirst && compose.place === 'inline' && compose.draft}
           <Composer draft={compose.draft} inline />
         {/if}

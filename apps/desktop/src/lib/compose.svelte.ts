@@ -126,6 +126,8 @@ export type EditorHandle = {
   insertImage: (cid: string, alt: string, width: number) => void;
   removeImage: (cid: string) => void;
   setSignature: (signature: string) => void;
+  ownText: () => string;
+  replaceOwn: (text: string) => void;
 };
 
 const FIELDS = ['to', 'cc', 'bcc'] as const;
@@ -457,6 +459,12 @@ class ComposeState {
     const t = app.openThread;
     const m = app.messages.filter((x) => !x.flags.draft).pop();
     if (t && m && !app.messagesLoading) this.respond(mode, t, m);
+  }
+
+  /** Pone ese texto como lo escrito en el borrador abierto, en cuanto su editor esté a la vista. */
+  async fill(text: string) {
+    for (let i = 0; i < 120 && !this.editor; i++) await new Promise((r) => setTimeout(r, 25));
+    this.editor?.replaceOwn(text);
   }
 
   // ---------- Adjuntos ----------

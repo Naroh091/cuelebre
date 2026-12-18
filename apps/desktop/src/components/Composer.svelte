@@ -3,7 +3,9 @@
   import { app } from '../lib/app.svelte';
   import { compose, type Editing } from '../lib/compose.svelte';
   import { accountColor, fileSize } from '../lib/format';
+  import { ai } from '../lib/ai.svelte';
   import AddressField from './AddressField.svelte';
+  import Assist from './Assist.svelte';
   import { RASTER } from '../lib/images';
   import Icon from './Icon.svelte';
   import RichText from './RichText.svelte';
@@ -12,6 +14,7 @@
   let root = $state<HTMLElement>();
   let body = $state<RichText>();
   let picker = $state<HTMLInputElement>();
+  let assist = $state(false);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
   const heading = $derived(
@@ -143,6 +146,8 @@
     </ul>
   {/if}
 
+  {#if assist && ai.ready}<Assist draft={d} />{/if}
+
   {#if compose.error}
     <p class="err" role="alert"><Icon name="alert" /><span>{compose.error}</span></p>
   {/if}
@@ -153,6 +158,9 @@
     </button>
     <button class="btn ghost" onclick={() => picker?.click()} disabled={compose.sending}><Icon name="clip" /> Adjuntar</button>
     <input bind:this={picker} type="file" multiple hidden onchange={onPick} />
+    {#if ai.ready}
+      <button class="btn ghost" onclick={() => (assist = !assist)} aria-pressed={assist} disabled={compose.sending} title="Escribir o cambiar el texto con la IA que has configurado"><Icon name="spark" /> Ayuda</button>
+    {/if}
     <button class="btn ghost" onclick={() => compose.close()} disabled={compose.sending} title="Cerrar y seguir en otro momento (Esc)">Cerrar</button>
     <button class="btn ghost" onclick={() => compose.discard()} disabled={compose.sending}>Borrar</button>
     <span class="hint"><span class="st" role="status">{status}</span><span><kbd>{mac ? '⌘' : 'Ctrl'}</kbd> <kbd>Intro</kbd> para enviar</span></span>

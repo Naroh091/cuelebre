@@ -4,6 +4,7 @@
 // ?sinoauth=1 (como si faltaran los datos de la aplicación de Google), ?oauthfalla=1 (añadir cuenta falla),
 // ?enviofalla=1 (enviar rechaza), ?envioaviso=1 (enviar resuelve con un aviso), ?guardarfalla=1 (no se pueden guardar
 // borradores), ?adjuntarfalla=1 (no se pueden añadir ficheros), ?sinsubir=1 (los borradores no llegan al servidor).
+import { mockAi } from './mockai';
 import type {
   FoundEvent,
   Account,
@@ -433,6 +434,12 @@ export function mockBackend(): Backend {
   }
 
   return {
+    ...mockAi({
+      params,
+      accountIds: () => accounts.map((a) => a.id),
+      subjectOf: (threadId) => threadOf(threadId)?.subject ?? null,
+      firstThreads: () => [...new Set(msgs.filter((m) => roleOf(m.folderId) === 'inbox').map((m) => m.threadId))].slice(0, 2).map((id) => ({ id, subject: threadOf(id)?.subject ?? '' })),
+    }),
     async listAccounts() {
       await wait();
       return structuredClone(accounts);

@@ -211,6 +211,41 @@ pub async fn contents(
     Ok(contents)
 }
 
+/// Caracteres de un adjunto que se dan a leer como mucho.
+const TEXT_LIMIT: usize = 40_000;
+
+/// Un adjunto como texto, para quien lo lee sin verlo. De los que no son
+/// texto solo se dice qué son.
+pub async fn as_text(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    message_id: i64,
+    index: u32,
+) -> CommandResult<String> {
+    let (path, attachment) = cached(app, state, message_id, index).await?;
+    let name = safe_name(attachment.filename.as_deref());
+    let kind = attachment.content_type.to_ascii_lowercase();
+    let textual = kind.starts_with("text/")
+        || ["json", "xml", "csv", "yaml", "javascript"]
+            .iter()
+            .any(|word| kind.contains(word));
+    let about = format!("{name} ({kind}, {} bytes)", attachment.size);
+    if !textual {
+        return Ok(format!("{about}. No es texto: no se puede leer aquí."));
+    }
+    let data = std::fs::read(path).map_err(text)?;
+    let content = String::from_utf8_lossy(&data);
+    let content = if kind.contains("html") {
+        cuelebre_core::clean::strip_html(&content)
+    } else {
+        content.into_owned()
+    };
+    Ok(format!(
+        "{about}\n\n{}",
+        cuelebre_core::clean::truncate(&content, TEXT_LIMIT)
+    ))
+}
+
 /// Contenido de un adjunto, en bruto, para dibujar su vista previa.
 #[tauri::command]
 pub async fn attachment_data(

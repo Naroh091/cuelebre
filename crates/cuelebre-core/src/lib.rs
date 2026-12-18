@@ -2,10 +2,14 @@
 
 //! Núcleo de Cuelebre: modelo de datos, lectura de mensajes y almacenamiento.
 
+pub mod agent;
+pub mod assist;
+pub mod clean;
 mod correspondent;
 pub mod draft;
 pub mod mime;
 pub mod model;
+pub mod permit;
 pub mod query;
 mod snapshot;
 pub mod store;

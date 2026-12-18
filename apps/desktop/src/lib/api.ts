@@ -111,6 +111,46 @@ export type AppRequest =
 export type SystemState = { autostart: boolean; installed: boolean };
 export type SystemChange = { autostart: boolean } | 'defaultMail';
 
+// ---------- IA con las claves del usuario ----------
+export type AiKind = 'anthropic' | 'openai' | 'ollama';
+export type AiCapabilities = { stream: boolean; tools: boolean; structured: boolean; embeddings: boolean };
+/** Dólares por millón de tokens. */
+export type AiPrice = { model: string; input: number; output: number };
+/** Un servicio de IA. Su clave no sale nunca del llavero: `headerNames` solo dice qué cabeceras de más lleva. */
+export type AiEndpoint = { id: string; name: string; kind: AiKind; baseUrl: string; headerNames: string[]; models: string[]; capabilities: AiCapabilities | null; prices: AiPrice[] };
+export type AiModelRef = { endpoint: string; model: string };
+export type AiOptions = {
+  /** Modelo para lo rápido y frecuente (clasificar) y para lo que pide más (resumir, redactar, preguntar). */
+  fast: AiModelRef | null;
+  capable: AiModelRef | null;
+  embed: AiModelRef | null;
+  /** Cuentas cuyo correo se puede enviar a la IA. */
+  accounts: string[];
+  excludedFolders: string[];
+  excludedSenders: string[];
+  /** Tope de gasto al mes, en dólares. */
+  monthlyLimit: number | null;
+  triage: boolean;
+  rules: string[];
+  indexedAccounts: string[];
+};
+export type AiConfig = AiOptions & { endpoints: AiEndpoint[]; /** Servicios con clave guardada. */ withKey: string[] };
+/** `key` y `headers` sin indicar conservan lo que hubiera. */
+export type AiEndpointInput = { id: string; name: string; kind: AiKind; baseUrl: string; key?: string; headers?: [string, string][]; prices: AiPrice[] };
+export type AiProbe = { models: string[]; capabilities: AiCapabilities | null };
+export type AiUsageRow = { feature: string; endpoint: string; model: string; requests: number; input: number; output: number; /** Millonésimas de dólar; nulo si no se sabe el precio. */ costMicros: number | null };
+export type AiUsage = { monthStart: number; rows: AiUsageRow[]; spentMicros: number };
+/** `current` es falso si el hilo ha cambiado desde que se resumió. */
+export type AiSummary = { text: string; model: string; createdAt: number; current: boolean };
+export type AiRewrite = { how: 'shorter' | 'formal' | 'friendly' | 'fix' } | { how: 'translate'; to: string };
+export type AiCategory = 'needs_reply' | 'informative' | 'newsletter' | 'notification' | 'invoice';
+export type AiTriage = { threadId: number; category: AiCategory; /** De 1 (puede esperar) a 3 (urgente). */ priority: number; gist: string; tasks: string[]; due: string | null; facts: { label: string; value: string }[] };
+/** Texto que va llegando o, con `tool`, un paso del asistente que empieza (`done` falso) o acaba. */
+export type AiEvent = { token: number; text?: string; tool?: string; label?: string; done?: boolean };
+/** El asistente quiere cambiar algo y espera permiso. */
+export type AiConfirm = { id: number; token: number; tool: string; summary: string; detail: string };
+export type AiAnswer = { text: string; cut: boolean };
+
 /** Lo que ofrece un backend, sea el real o el de mentira. */
 export interface Backend {
   listAccounts(): Promise<Account[]>;
@@ -187,6 +227,34 @@ export interface Backend {
   setUnread(count: number): Promise<void>;
   systemState(): Promise<SystemState>;
   changeSystem(change: SystemChange): Promise<void>;
+  aiConfig(): Promise<AiConfig>;
+  aiSaveOptions(options: AiOptions): Promise<void>;
+  /** Guarda el servicio y deja su clave en el llavero del sistema. Devuelve su identificador. */
+  aiSaveEndpoint(input: AiEndpointInput): Promise<string>;
+  aiRemoveEndpoint(id: string): Promise<void>;
+  /** Conecta con el servicio y, si se indica un modelo, prueba lo que sabe hacer. */
+  aiTestEndpoint(id: string, model: string): Promise<AiProbe>;
+  aiUsage(): Promise<AiUsage>;
+  /** Para la petición que se empezó con ese `token`. */
+  aiCancel(token: number): Promise<void>;
+  /** El resumen guardado, sin pedir nada. */
+  aiSummary(threadId: number): Promise<AiSummary | null>;
+  /** El texto va llegando con `onAi`. */
+  aiSummarize(threadId: number, token: number, refresh: boolean): Promise<AiSummary>;
+  aiDigest(accountIds: string[], token: number): Promise<string>;
+  /** Escribe una respuesta al hilo o, sin él, un mensaje nuevo. */
+  aiDraft(accountId: string, threadId: number | null, instruction: string, token: number): Promise<string>;
+  aiRewrite(content: string, how: AiRewrite, token: number): Promise<string>;
+  aiQuickReplies(threadId: number): Promise<string[]>;
+  aiTriage(threadIds: number[]): Promise<AiTriage[]>;
+  aiTriageNow(accountId: string): Promise<number>;
+  aiAsk(chat: number, question: string, accountIds: string[], token: number): Promise<AiAnswer>;
+  aiForgetChat(chat: number): Promise<void>;
+  aiConfirm(id: number, allow: boolean): Promise<void>;
+  onAi(handler: (e: AiEvent) => void): Promise<() => void>;
+  onAiConfirm(handler: (e: AiConfirm) => void): Promise<() => void>;
+  /** Hay conversaciones recién clasificadas en esa cuenta. */
+  onTriage(handler: (accountId: string) => void): Promise<() => void>;
 }
 
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -248,6 +316,27 @@ async function tauriBackend(): Promise<Backend> {
     systemState: () => invoke<SystemState>('system_state'),
     changeSystem: (change) => invoke<void>('change_system', { change }),
     onSent: (handler) => listen<SentEvent>('cuelebre://sent', (e) => handler(e.payload)),
+    aiConfig: () => invoke<AiConfig>('ai_config'),
+    aiSaveOptions: (options) => invoke<void>('ai_save_options', { options }),
+    aiSaveEndpoint: (input) => invoke<string>('ai_save_endpoint', { input }),
+    aiRemoveEndpoint: (id) => invoke<void>('ai_remove_endpoint', { id }),
+    aiTestEndpoint: (id, model) => invoke<AiProbe>('ai_test_endpoint', { id, model }),
+    aiUsage: () => invoke<AiUsage>('ai_usage'),
+    aiCancel: (token) => invoke<void>('ai_cancel', { token }),
+    aiSummary: (threadId) => invoke<AiSummary | null>('ai_summary', { threadId }),
+    aiSummarize: (threadId, token, refresh) => invoke<AiSummary>('ai_summarize', { threadId, token, refresh }),
+    aiDigest: (accountIds, token) => invoke<string>('ai_digest', { accountIds, token }),
+    aiDraft: (accountId, threadId, instruction, token) => invoke<string>('ai_draft', { accountId, threadId, instruction, token }),
+    aiRewrite: (content, how, token) => invoke<string>('ai_rewrite', { content, how, token }),
+    aiQuickReplies: (threadId) => invoke<string[]>('ai_quick_replies', { threadId }),
+    aiTriage: (threadIds) => invoke<AiTriage[]>('ai_triage', { threadIds }),
+    aiTriageNow: (accountId) => invoke<number>('ai_triage_now', { accountId }),
+    aiAsk: (chat, question, accountIds, token) => invoke<AiAnswer>('ai_ask', { chat, question, accountIds, token }),
+    aiForgetChat: (chat) => invoke<void>('ai_forget_chat', { chat }),
+    aiConfirm: (id, allow) => invoke<void>('ai_confirm', { id, allow }),
+    onAi: (handler) => listen<AiEvent>('cuelebre://ai', (e) => handler(e.payload)),
+    onAiConfirm: (handler) => listen<AiConfirm>('cuelebre://ai-confirm', (e) => handler(e.payload)),
+    onTriage: (handler) => listen<string>('cuelebre://triage', (e) => handler(e.payload)),
   };
 }
 

@@ -1,11 +1,13 @@
 <script lang="ts">
   // Armazón de la app: cabecera con escena, carril, espacio de trabajo (lista y lectura), panel derecho y barra de estado.
+  import { ai } from './lib/ai.svelte';
   import { app } from './lib/app.svelte';
   import { compose } from './lib/compose.svelte';
   import { look } from './lib/look.svelte';
   import { UNDO_KEY, commandFor, fromMenu, isUndo, runCommand } from './lib/shortcuts';
   import { ui } from './lib/ui.svelte';
   import AppearancePanel from './components/AppearancePanel.svelte';
+  import Ask from './components/Ask.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
   import AddAccount from './components/AddAccount.svelte';
   import ConfirmDialog from './components/ConfirmDialog.svelte';
@@ -43,13 +45,23 @@
     let stopApp = () => {};
     let gone = false;
     const stopSends = compose.listen();
+    let stopAi = () => {};
+    void ai.start().then((stop) => (gone ? stop() : (stopAi = stop)));
     void app.start().then((stop) => (gone ? stop() : (stopApp = stop)));
     return () => {
       gone = true;
       stopLook();
       stopSends();
+      stopAi();
       stopApp();
     };
+  });
+
+  // Lo que la IA ha dicho de las conversaciones a la vista.
+  $effect(() => {
+    const ids = app.threads.map((t) => t.id);
+    ai.onSorted = () => void ai.learn(app.threads.map((t) => t.id));
+    if (ai.config?.triage) void ai.learn(ids);
   });
 
   // Lo pedido desde fuera (un enlace de correo, un aviso) espera a que haya cuentas cargadas.
@@ -239,7 +251,7 @@
           </div>
         </div>
       </section>
-      {#if app.personOpen}<PersonPanel />{/if}
+      {#if ai.askOpen}<Ask />{:else if app.personOpen}<PersonPanel />{/if}
     </div>
   {/if}
 

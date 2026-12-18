@@ -1,5 +1,6 @@
 <script lang="ts">
   // Cabecera de una fila con rejilla fija por tramo de ancho: marca, fecha, omnibarra y controles; el resto es la escena.
+  import { ai } from '../lib/ai.svelte';
   import { app } from '../lib/app.svelte';
   import { look } from '../lib/look.svelte';
   import { KEYS } from '../lib/shortcuts';
@@ -41,7 +42,10 @@
     </button>
     <button class="ib" onclick={() => (ui.prefs = 'general')} aria-label="Preferencias" title={`Preferencias (${KEYS.prefs})`} aria-haspopup="dialog"><Icon name="sliders" /></button>
     {#if hasMail}
-      <button class="ib" onclick={() => (app.personOpen = !app.personOpen)} aria-pressed={app.personOpen} aria-label="Mostrar u ocultar la ficha de la persona" title="Ficha de la persona">
+      <button class="ib" onclick={() => (ai.askOpen = !ai.askOpen)} aria-pressed={ai.askOpen} aria-label="Mostrar u ocultar el asistente" title="Asistente: pregunta por tu correo">
+        <Icon name="spark" />
+      </button>
+      <button class="ib" onclick={() => ((ai.askOpen = false), (app.personOpen = !app.personOpen))} aria-pressed={app.personOpen && !ai.askOpen} aria-label="Mostrar u ocultar la ficha de la persona" title="Ficha de la persona">
         <Icon name="user" />
       </button>
     {/if}

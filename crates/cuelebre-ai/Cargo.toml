@@ -1,0 +1,23 @@
+[package]
+name = "cuelebre-ai"
+description = "Proveedores de IA de Cuelebre, con las claves del usuario"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+cuelebre-core.workspace = true
+getrandom = "0.4.4"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "io-util", "sync"] }
+
+[lints]
+workspace = true

@@ -1,5 +1,6 @@
 <script lang="ts">
   // Paleta de órdenes: solo las que existen de verdad (carpetas, apariencia, acciones sobre el hilo, buscar, cuentas).
+  import { ai } from '../lib/ai.svelte';
   import { app } from '../lib/app.svelte';
   import { compose } from '../lib/compose.svelte';
   import { folderIcon, folderName } from '../lib/format';
@@ -48,7 +49,9 @@
       }
       out.push({ label: app.personOpen ? 'Ocultar la ficha de la persona' : 'Mostrar la ficha de la persona', icon: 'user', run: () => (app.personOpen = !app.personOpen) });
     }
+    out.push({ label: 'Asistente: preguntar por tu correo', icon: 'spark', run: () => (ai.askOpen = true) });
     out.push({ label: 'Preferencias', icon: 'sliders', key: KEYS.prefs, run: () => (ui.prefs = 'general') });
+    out.push({ label: 'Preferencias: IA', icon: 'spark', run: () => (ui.prefs = 'ai') });
     out.push({ label: 'Preferencias: firma y nombre del remitente', icon: 'sliders', run: () => (ui.prefs = 'accounts') });
     out.push({ label: 'Apariencia: abrir el panel', icon: 'brush', run: () => (look.panelOpen = true) });
     out.push({ label: 'Apariencia: modo claro', icon: 'sun', run: () => look.set('mode', 'light') });

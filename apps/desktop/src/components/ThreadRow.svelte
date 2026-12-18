@@ -1,5 +1,6 @@
 <script lang="ts">
   // Fila plana de una conversación: avatar, participantes, asunto, extracto y marcas.
+  import { CATEGORY, ai } from '../lib/ai.svelte';
   import { app } from '../lib/app.svelte';
   import type { Thread } from '../lib/api';
   import { compose } from '../lib/compose.svelte';
@@ -20,6 +21,8 @@
   const unread = $derived(t.unreadCount > 0);
   const flagged = $derived(t.flaggedCount > 0);
   const account = $derived(app.account(t.accountId));
+  /** Lo que la IA ha dicho de la conversación, si se ha clasificado. */
+  const sorted = $derived(ai.config?.triage ? ai.triage[t.id] : undefined);
   const label = $derived(
     [names, t.subject || 'sin asunto', unread && 'no leído', flagged && 'destacado', t.attachmentCount > 0 && 'con adjunto', showAccount && account && `cuenta ${account.email}`]
       .filter(Boolean)
@@ -66,7 +69,7 @@
     </div>
     <div class="subj">{#if t.markedSubject}<Marked text={t.markedSubject} />{:else}{t.subject || '(sin asunto)'}{/if}</div>
     <div class="r3">
-      <span class="snip">{#if t.excerpt}<Marked text={t.excerpt} />{:else}{t.snippet}{/if}</span>
+      <span class="snip">{#if sorted && sorted.category !== 'informative'}<span class="kind" class:hot={sorted.category === 'needs_reply'} title={sorted.gist || undefined}>{CATEGORY[sorted.category]}</span>{/if}{#if t.excerpt}<Marked text={t.excerpt} />{:else}{t.snippet}{/if}</span>
       <span class="marks">
         {#if t.attachmentCount > 0}<span title="Con adjunto"><Icon name="clip" size={13} /></span>{/if}
         {#if showAccount && account}<i class="acc-dot" style:--dot={accountColor(app.accountIndex(t.accountId))} title={`Cuenta ${account.email}`}></i>{/if}
@@ -89,6 +92,20 @@
 </div>
 
 <style>
+  /* Lo que la IA dice que es: una palabra delante del extracto */
+  .kind {
+    margin-right: 6px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--bg3);
+    color: var(--ink2);
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+  .kind.hot {
+    background: var(--acc-soft);
+    color: var(--acc-text);
+  }
   .row {
     display: grid;
     grid-template-columns: 32px minmax(0, 1fr);

@@ -7,6 +7,7 @@
   import { UNDO_SEND, settings, type Settings } from '../lib/settings.svelte';
   import { KEYS, SHORTCUTS } from '../lib/shortcuts';
   import { ui } from '../lib/ui.svelte';
+  import AiPrefs from './AiPrefs.svelte';
   import Icon from './Icon.svelte';
   import RichText from './RichText.svelte';
 
@@ -14,6 +15,7 @@
     ['general', 'General', 'sliders'],
     ['write', 'Redacción', 'draft'],
     ['accounts', 'Cuentas', 'user'],
+    ['ai', 'IA', 'spark'],
     ['privacy', 'Privacidad', 'shield'],
     ['keys', 'Atajos', 'keyboard'],
   ] as const;
@@ -72,7 +74,7 @@
       e.stopPropagation();
       close();
     } else if (e.key === 'Tab') {
-      const all = [...(box?.querySelectorAll<HTMLElement>('button:not([tabindex="-1"]):not(:disabled), input:not([hidden]), select, [contenteditable="true"]') ?? [])];
+      const all = [...(box?.querySelectorAll<HTMLElement>('button:not([tabindex="-1"]):not(:disabled), input:not([hidden]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"]') ?? [])];
       const at = all.indexOf(document.activeElement as HTMLElement);
       const edge = e.shiftKey ? 0 : all.length - 1;
       if (at === edge || at === -1) {
@@ -158,6 +160,8 @@
           {/if}
           <button class="btn" onclick={() => (ui.addAccount = true)} disabled={app.addingAccount}><Icon name="plus" size={15} />Añadir otra cuenta de correo</button>
         </div>
+      {:else if ui.prefs === 'ai'}
+        <AiPrefs />
       {:else if ui.prefs === 'privacy'}
         <h3>Privacidad</h3>
         {@render toggle('remoteImages', 'Cargar siempre las imágenes de internet', 'Al cargarlas, quien envía el mensaje puede saber que lo has abierto, cuándo y desde dónde.')}

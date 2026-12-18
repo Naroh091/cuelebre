@@ -429,6 +429,20 @@ class AppState {
     if (t) await this.open(t);
   }
 
+  /** Abre una conversación de la que solo se sabe el número: la busca entre lo cargado o pregunta dónde está. */
+  async revealThread(threadId: number) {
+    const loaded = this.threads.filter((t) => t.id === threadId);
+    if (loaded.length === 1 && loaded[0]) return this.open(loaded[0]);
+    try {
+      const folderId = (await this.#api.getThread(threadId, null)).at(-1)?.folderId;
+      const accountId = Object.keys(this.folders).find((id) => this.folders[id]?.some((f) => f.id === folderId));
+      if (folderId === undefined || !accountId) throw new Error();
+      await this.reveal(accountId, folderId, threadId);
+    } catch {
+      this.say('Esa conversación ya no está en este equipo.', true);
+    }
+  }
+
   /** Cuántos mensajes sin leer hay, para el icono de la aplicación. */
   showUnread(count: number) {
     void api().then((core) => core.setUnread(count)).catch(() => {});

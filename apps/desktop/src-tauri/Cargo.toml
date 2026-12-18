@@ -20,6 +20,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+cuelebre-ai = { path = "../../../crates/cuelebre-ai" }
 cuelebre-core = { path = "../../../crates/cuelebre-core" }
 cuelebre-sync = { path = "../../../crates/cuelebre-sync" }
 notify-rust = { version = "4.19.0", features = ["preview-macos-un"] }
@@ -29,7 +30,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = "2"
-tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/cuelebre-core",
     "crates/cuelebre-sync",
+    "crates/cuelebre-ai",
     "crates/cuelebre-cli",
     "crates/cuelebre-mcp",
     "crates/cuelebre-testkit",

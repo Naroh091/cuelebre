@@ -163,7 +163,7 @@ impl StatusBoard {
     }
 }
 
-fn now() -> i64 {
+pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as i64)
@@ -340,6 +340,7 @@ async fn sync_once(
                 let _ = app.emit(EVENT_SYNCED, synced);
                 if added {
                     tell_arrivals(app, db_path, &account.id, last_known);
+                    crate::ai::sort_arrivals(app, &account.id);
                 }
             }
             WatchEvent::Disconnected { error, .. } => {

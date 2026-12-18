@@ -240,6 +240,90 @@ const MIGRATIONS: &[&str] = &[
         seen, flagged, answered, draft, deleted, has_attachments
     );
     ",
+    // 7: lo que la IA calcula y conviene no pedir dos veces, y lo que cuesta.
+    r"
+    CREATE TABLE ai_usage (
+        id           INTEGER PRIMARY KEY,
+        at           INTEGER NOT NULL DEFAULT (unixepoch()),
+        -- Para qué se usó: resumen, redacción, clasificación…
+        feature      TEXT NOT NULL,
+        endpoint     TEXT NOT NULL,
+        model        TEXT NOT NULL,
+        input        INTEGER NOT NULL,
+        output       INTEGER NOT NULL,
+        cached       INTEGER NOT NULL DEFAULT 0,
+        -- En millonésimas de dólar; NULL si no se conoce el precio del modelo.
+        cost_micros  INTEGER
+    ) STRICT;
+    CREATE INDEX ai_usage_by_time ON ai_usage (at);
+
+    CREATE TABLE ai_summary (
+        thread_id    INTEGER PRIMARY KEY REFERENCES thread(id) ON DELETE CASCADE,
+        -- Cambia cuando llega un mensaje nuevo al hilo: el resumen ya no vale.
+        fingerprint  TEXT NOT NULL,
+        model        TEXT NOT NULL,
+        text         TEXT NOT NULL,
+        created_at   INTEGER NOT NULL DEFAULT (unixepoch())
+    ) STRICT;
+
+    CREATE TABLE ai_triage (
+        thread_id    INTEGER PRIMARY KEY REFERENCES thread(id) ON DELETE CASCADE,
+        fingerprint  TEXT NOT NULL,
+        category     TEXT NOT NULL,
+        priority     INTEGER NOT NULL,
+        needs_reply  INTEGER NOT NULL,
+        -- Resumen de una línea, tareas, fechas y datos, en JSON.
+        data         TEXT NOT NULL,
+        created_at   INTEGER NOT NULL DEFAULT (unixepoch())
+    ) STRICT;
+    CREATE INDEX ai_triage_by_category ON ai_triage (category);
+    ",
+    // 8: quién usa el correo además del usuario, qué hace y qué pide confirmar.
+    r"
+    CREATE TABLE client (
+        id          INTEGER PRIMARY KEY,
+        name        TEXT NOT NULL,
+        -- agent o view.
+        kind        TEXT NOT NULL,
+        -- read, drafts, reversible o send.
+        level       TEXT NOT NULL,
+        -- Cuentas y carpetas permitidas, en JSON; NULL son todas.
+        accounts    TEXT,
+        folders     TEXT,
+        -- Huella de la clave. La clave no se guarda.
+        token_hash  TEXT NOT NULL UNIQUE,
+        created_at  INTEGER NOT NULL DEFAULT (unixepoch()),
+        last_seen   INTEGER,
+        revoked     INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+
+    -- Sin clave ajena a client: el registro sobrevive a quien lo causó.
+    CREATE TABLE audit (
+        id         INTEGER PRIMARY KEY,
+        at         INTEGER NOT NULL DEFAULT (unixepoch()),
+        client_id  INTEGER,
+        client     TEXT NOT NULL,
+        action     TEXT NOT NULL,
+        detail     TEXT NOT NULL DEFAULT '',
+        outcome    TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX audit_by_time ON audit (at);
+    CREATE INDEX audit_by_client ON audit (client_id, id);
+
+    CREATE TABLE approval (
+        id           INTEGER PRIMARY KEY,
+        at           INTEGER NOT NULL DEFAULT (unixepoch()),
+        client_id    INTEGER,
+        client       TEXT NOT NULL,
+        action       TEXT NOT NULL,
+        summary      TEXT NOT NULL,
+        payload      TEXT NOT NULL,
+        -- pending, approved o rejected.
+        state        TEXT NOT NULL DEFAULT 'pending',
+        resolved_at  INTEGER
+    ) STRICT;
+    CREATE INDEX approval_pending ON approval (id) WHERE state = 'pending';
+    ",
 ];
 
 /// Migración tras la que hay que contar a las personas del correo ya guardado.
@@ -257,10 +341,12 @@ pub enum StoreError {
     #[error("dato JSON no válido: {0}")]
     Json(#[from] serde_json::Error),
     #[error("{0}")]
+    Invalid(String),
+    #[error("{0}")]
     Query(#[from] QueryError),
 }
 
-type Result<T> = std::result::Result<T, StoreError>;
+pub type Result<T> = std::result::Result<T, StoreError>;
 
 /// Una cuenta tal como se guarda.
 #[derive(Debug, Clone, PartialEq, Eq)]

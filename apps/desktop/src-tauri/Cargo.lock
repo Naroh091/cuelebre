@@ -812,9 +812,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cuelebre-ai"
+version = "0.0.1"
+dependencies = [
+ "cuelebre-core",
+ "getrandom 0.4.4",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "cuelebre-core"
 version = "0.0.1"
 dependencies = [
+ "getrandom 0.4.4",
  "mail-parser",
  "rusqlite",
  "serde",
@@ -827,6 +841,7 @@ dependencies = [
 name = "cuelebre-desktop"
 version = "0.0.1"
 dependencies = [
+ "cuelebre-ai",
  "cuelebre-core",
  "cuelebre-sync",
  "notify-rust",

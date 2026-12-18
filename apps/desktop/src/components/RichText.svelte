@@ -87,6 +87,32 @@
     for (const at of found.reverse()) tr.delete(at, at + 1);
     editor.view.dispatch(tr);
   }
+  /**
+   * Dónde acaba lo que ha escrito el usuario: en la firma o, si no la hay, en la cita y las líneas que la presentan
+   * («El lunes, Bea escribió:»), que son los párrafos con texto pegados a ella.
+   */
+  function ownEnd(): number {
+    if (!editor) return 0;
+    const nodes: { name: string; at: number; empty: boolean }[] = [];
+    editor.state.doc.forEach((n, at) => nodes.push({ name: n.type.name, at, empty: n.content.size === 0 }));
+    const signature = nodes.find((n) => n.name === 'signature');
+    if (signature) return signature.at;
+    let i = nodes.findIndex((n) => n.name === 'original' || n.name === 'blockquote');
+    if (i < 0) return editor.state.doc.content.size;
+    while (i > 0 && nodes[i - 1]?.name === 'paragraph' && !nodes[i - 1]?.empty) i--;
+    return nodes[i]?.at ?? 0;
+  }
+  /** Lo que ha escrito el usuario: sin la firma ni los mensajes citados. */
+  export function ownText(): string {
+    return editor?.state.doc.textBetween(0, ownEnd(), '\n').trim() ?? '';
+  }
+  /** Cambia lo escrito por el usuario por ese texto, un párrafo por línea. La firma y lo citado no se tocan. */
+  export function replaceOwn(text: string) {
+    if (!editor) return;
+    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    const content = lines.map((l) => ({ type: 'paragraph', content: l ? [{ type: 'text', text: l }] : [] }));
+    editor.chain().insertContentAt({ from: 0, to: ownEnd() }, content).focus().run();
+  }
   /** Cambia la firma por otra; si no había, la pone antes de la cita o al final. */
   export function setSignature(signature: string) {
     if (!editor) return;

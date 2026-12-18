@@ -7,6 +7,7 @@
 //! atiende a la interfaz.
 
 mod accounts;
+mod ai;
 mod attachments;
 mod commands;
 mod drafts;
@@ -39,6 +40,8 @@ pub struct AppState {
     searches: Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>,
     /// Turno para descargar adjuntos.
     downloads: tokio::sync::Mutex<()>,
+    /// IA con las claves del usuario.
+    ai: ai::AiState,
 }
 
 /// Dónde está la base de datos: `CUELEBRE_DB` si se indica, o la carpeta de
@@ -159,6 +162,7 @@ pub fn run() {
                 searches: Mutex::default(),
                 db_path: path,
                 downloads: tokio::sync::Mutex::new(()),
+                ai: ai::AiState::default(),
             });
             attachments::prune(app.handle());
             let hidden = std::env::args().any(|argument| argument == system::HIDDEN);
@@ -178,6 +182,24 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ai::ai_config,
+            ai::ai_save_options,
+            ai::ai_save_endpoint,
+            ai::ai_remove_endpoint,
+            ai::ai_test_endpoint,
+            ai::ai_usage,
+            ai::ai_cancel,
+            ai::ai_summary,
+            ai::ai_summarize,
+            ai::ai_digest,
+            ai::ai_draft,
+            ai::ai_rewrite,
+            ai::ai_quick_replies,
+            ai::ai_triage,
+            ai::ai_triage_now,
+            ai::ai_ask,
+            ai::ai_forget_chat,
+            ai::ai_confirm,
             commands::list_accounts,
             commands::list_folders,
             commands::list_threads,
