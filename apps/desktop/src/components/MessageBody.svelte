@@ -12,7 +12,6 @@
   let { message: m }: { message: Message } = $props();
 
   let width = $state(640);
-  let tall = $state(false);
   const allowed = $derived(settings.values.remoteImages || app.remoteImages.has(m.id));
   const remote = $derived(m.html !== null && hasRemoteContent(m.html));
   /** El HTML con las imágenes que trae el propio mensaje, cuando ya se han leído. */
@@ -31,8 +30,9 @@
   const shown = $derived(full?.from === m.html ? full?.html : m.html);
   const doc = $derived(m.html === null ? null : mailDocument(shown ?? m.html, allowed));
   const estimate = $derived(m.html === null ? 0 : estimateHeight(m.html, width));
-  const cap = $derived(Math.round(innerHeight * 0.62));
-  const height = $derived(tall ? Math.max(estimate, cap) + 400 : Math.max(140, Math.min(estimate, cap)));
+  // El mensaje ocupa lo que mide y quien se desplaza es el panel de lectura, no el marco. La altura es una
+  // estimación (ver estimateHeight): si se queda corta, el marco aún deja llegar al final.
+  const height = $derived(Math.max(140, estimate));
   const parts = $derived(m.html === null ? linkify(m.text ?? '') : []);
 </script>
 
@@ -49,9 +49,6 @@
       <iframe title={`Contenido del mensaje: ${m.subject || 'sin asunto'}`} sandbox={MAIL_SANDBOX} srcdoc={doc} referrerpolicy="no-referrer" loading="lazy" style:height={`${height}px`}></iframe>
     {/key}
   </div>
-  {#if estimate > cap * 0.5}
-    <button class="grow" onclick={() => (tall = !tall)} aria-pressed={tall}>{tall ? 'Reducir el mensaje' : 'Ampliar el mensaje'}</button>
-  {/if}
 {:else if parts.length}
   <div class="text">
     {#each parts as p, i (i)}{#if p.href}<a href={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a>{:else}{p.text}{/if}{/each}
@@ -72,15 +69,6 @@
     width: 100%;
     border: 0;
     background: #fff;
-  }
-  .grow {
-    margin-top: 6px;
-    padding: 2px 8px;
-    font-size: 12.5px;
-    color: var(--acc-text);
-  }
-  .grow:hover {
-    background: var(--acc-soft);
   }
   .text {
     white-space: pre-wrap;
