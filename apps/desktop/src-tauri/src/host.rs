@@ -120,7 +120,7 @@ pub struct HostInfo {
     supported: bool,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agents_info(state: State<'_, AppState>) -> HostInfo {
     HostInfo {
         socket: cuelebre_host::socket_beside(&state.db_path)
@@ -132,14 +132,14 @@ pub fn agents_info(state: State<'_, AppState>) -> HostInfo {
 
 /// Agentes dados de alta y sin revocar.
 #[tauri::command]
-pub fn agents_list(state: State<'_, AppState>) -> CommandResult<Vec<Client>> {
+pub async fn agents_list(state: State<'_, AppState>) -> CommandResult<Vec<Client>> {
     Ok(with_store(&state, |store| store.clients())?
         .into_iter()
         .filter(|client| client.kind == ClientKind::Agent && !client.revoked)
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_create(
     state: State<'_, AppState>,
     name: String,
@@ -156,7 +156,7 @@ pub fn agent_create(
     Ok(Created { client, token })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_update(
     state: State<'_, AppState>,
     id: i64,
@@ -169,7 +169,7 @@ pub fn agent_update(
 
 /// Quita el acceso a un agente: su clave deja de valer y lo que tenía
 /// pendiente se rechaza.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn agent_revoke(app: AppHandle, state: State<'_, AppState>, id: i64) -> CommandResult<()> {
     with_store(&state, |store| store.revoke_client(id))?;
     let _ = app.emit(EVENT_APPROVALS, ());
@@ -177,7 +177,7 @@ pub fn agent_revoke(app: AppHandle, state: State<'_, AppState>, id: i64) -> Comm
 }
 
 #[tauri::command]
-pub fn agents_audit(
+pub async fn agents_audit(
     state: State<'_, AppState>,
     client_id: Option<i64>,
     limit: u32,
@@ -186,12 +186,12 @@ pub fn agents_audit(
 }
 
 #[tauri::command]
-pub fn approvals_pending(state: State<'_, AppState>) -> CommandResult<Vec<Approval>> {
+pub async fn approvals_pending(state: State<'_, AppState>) -> CommandResult<Vec<Approval>> {
     with_store(&state, |store| store.pending_approvals())
 }
 
 /// Aprueba o rechaza lo que un agente ha pedido.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn approval_resolve(
     app: AppHandle,
     state: State<'_, AppState>,

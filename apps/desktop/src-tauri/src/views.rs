@@ -156,11 +156,27 @@ pub async fn view_call(
     method: String,
     params: Value,
 ) -> CommandResult<Value> {
+    // En desarrollo se apunta cuánto tarda cada llamada: solo el método y el
+    // tiempo, nunca lo que pide ni lo que recibe.
+    let started = std::time::Instant::now();
+    let timed = |waited: Duration| {
+        if cfg!(debug_assertions) {
+            eprintln!(
+                "[views] {id} {method}: {} ms ({} esperando a la base de datos)",
+                started.elapsed().as_millis(),
+                waited.as_millis()
+            );
+        }
+    };
     if method == "ai.generate" {
-        return view_ai(&state, id, &params).await;
+        let answer = view_ai(&state, id, &params).await;
+        timed(Duration::ZERO);
+        return answer;
     }
     let outcome = {
         let mut store = state.store.lock().map_err(text)?;
+        let waited = started.elapsed();
+        let _log = Timed(Some(Box::new(move || timed(waited))));
         // Una View con IA no lee lo que el usuario ha apartado de la IA.
         let scope = store
             .view(id)
@@ -183,6 +199,17 @@ pub async fn view_call(
                 .map(Value::String)
         }
         Outcome::Pending { summary, .. } => Err(format!("pendiente de confirmación: {summary}")),
+    }
+}
+
+/// Ejecuta algo al soltarse.
+struct Timed<'a>(Option<Box<dyn FnOnce() + 'a>>);
+
+impl Drop for Timed<'_> {
+    fn drop(&mut self) {
+        if let Some(run) = self.0.take() {
+            run();
+        }
     }
 }
 
@@ -315,7 +342,7 @@ pub struct Inspected {
 
 /// Lo que trae un fichero de View, antes de decidir si se instala.
 #[tauri::command]
-pub fn view_inspect(content: String) -> CommandResult<Inspected> {
+pub async fn view_inspect(content: String) -> CommandResult<Inspected> {
     let (manifest, source) = parse_export(&content)?;
     Ok(Inspected { manifest, source })
 }

@@ -350,7 +350,7 @@
     max-width: 320px;
     padding: 0 14px 0 12px;
     border-radius: 10px 10px 0 0;
-    background-color: var(--bg1);
+    background-color: var(--bgp);
     color: var(--ink);
     font-weight: 600;
   }
@@ -414,8 +414,9 @@
     display: flex;
     overflow: hidden;
     margin-bottom: 6px;
-    background-color: var(--bg1);
+    background-color: var(--bgp);
     border-radius: 0 var(--r3) var(--r3) var(--r3);
+    box-shadow: var(--lift);
   }
   .split {
     position: relative;

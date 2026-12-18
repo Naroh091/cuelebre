@@ -200,7 +200,7 @@
   .unread .from,
   .unread .subj {
     color: var(--ink);
-    font-weight: 700;
+    font-weight: 600;
   }
   .r3 {
     display: flex;

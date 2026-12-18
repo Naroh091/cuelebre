@@ -120,6 +120,7 @@
     display: flex;
     flex-direction: column;
     background-color: var(--bg2);
+    box-shadow: -1px 0 0 var(--line2);
     position: relative;
     container: lectura / inline-size;
   }
