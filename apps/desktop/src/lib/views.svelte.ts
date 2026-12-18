@@ -42,6 +42,8 @@ class ViewsState {
   #api!: Backend;
   #sources = new Map<string, string>();
 
+  /** Las de página que siguen montadas, de la más antigua a la última abierta. */
+  alive = $state<number[]>([]);
   /** Las que se están borrando: siguen en la lista, pero ya no se usan. */
   leaving = $state<number[]>([]);
 
@@ -60,6 +62,12 @@ class ViewsState {
     } catch {
       this.list = [];
     }
+  }
+
+  /** Deja montada una View de página. Se guardan pocas: cada una es un documento vivo. */
+  keep(id: number) {
+    if (this.alive.includes(id)) return;
+    this.alive = [...this.alive, id].slice(-3);
   }
 
   get(id: number) {
@@ -123,6 +131,7 @@ class ViewsState {
     if (this.leaving.includes(v.id)) return;
     // Deja de usarse al momento; el borrado sigue por detrás.
     this.leaving = [...this.leaving, v.id];
+    this.alive = this.alive.filter((id) => id !== v.id);
     if (this.screen && 'id' in this.screen && this.screen.id === v.id) this.screen = { kind: 'home' };
     if (this.consent?.id === v.id) this.consent = null;
     try {

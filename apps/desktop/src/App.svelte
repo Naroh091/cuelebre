@@ -263,9 +263,7 @@
           {/if}
         </div>
         <div class="panel veiled" class:second={!!views.screen}>
-          {#if views.screen}
-            <Views />
-          {/if}
+          <Views />
           <div class="split" hidden={!!views.screen} bind:this={split} style:--lw={`${listWidth}px`}>
             <ThreadList />
             <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

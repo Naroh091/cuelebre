@@ -27,6 +27,10 @@ En el editor, cuenta qué quieres y el constructor escribe la View y la prueba c
 - **No ve tu correo.** Recibe tu petición, la View que haya en el editor y, de cada prueba, si se ha pintado bien o un error corto.
 - Cada sesión tiene un tope de gasto que eliges tú. Si el servicio no tiene precios puestos, no se puede calcular.
 - «Deshacer el último cambio» vuelve a la versión anterior de la sesión. Las versiones guardadas (hasta 30) están en «Versiones».
+- La muestra usa datos de ejemplo: diez correos inventados y un modelo que siempre responde lo mismo. Una View que filtra o analiza puede salir vacía ahí. En una View ya guardada puedes cambiar la muestra a «tu correo»: usa los permisos que le has dado y lo que guarde se queda guardado. Al constructor no le llega nada de eso; él prueba siempre con los datos de ejemplo.
+- Lo que le pides y lo que responde se guarda con la View, y lo ves al volver a editarla. El constructor no lo recuerda: en cada sesión parte de la View como está.
+
+Una View de página sigue funcionando aunque salgas de ella, mientras el programa esté abierto (se mantienen las tres últimas que hayas abierto). Si cierras el programa, solo queda lo que la View haya guardado en su almacén.
 
 ## Escribir una a mano
 

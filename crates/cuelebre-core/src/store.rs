@@ -370,6 +370,10 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (view_id, key)
     ) STRICT;
     ",
+    // 11: lo hablado con el constructor al hacer cada View, para retomarlo.
+    "
+    ALTER TABLE view ADD COLUMN chat TEXT NOT NULL DEFAULT '[]';
+    ",
 ];
 
 /// Migración tras la que hay que contar a las personas del correo ya guardado.

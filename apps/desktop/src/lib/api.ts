@@ -160,6 +160,8 @@ export type ViewManifest = { name: string; description: string; placement: ViewP
 /** Una View instalada. `origin`: `own`, `template:<clave>` o `imported`. */
 export type View = { id: number; manifest: ViewManifest; origin: string; granted: ViewGrant[]; pinned: boolean; badge: string | null; createdAt: number; updatedAt: number; revision: number };
 export type ViewRevision = { id: number; at: number; note: string };
+/** Un intercambio con el constructor: lo pedido y lo respondido. */
+export type ViewChatTurn = { q: string; a: string };
 /** El constructor ha escrito una versión: hay que pintarla y decir cómo ha ido. */
 export type ViewPreview = { token: number; id: number; manifest: ViewManifest; source: string; note: string };
 export type ViewBuilt = { text: string; cut: boolean; spent: number | null };
@@ -269,6 +271,9 @@ export interface Backend {
   viewDelete(id: number): Promise<void>;
   viewRevisions(id: number): Promise<ViewRevision[]>;
   viewRestore(id: number, revision: number): Promise<View>;
+  /** Lo hablado con el constructor al hacer la View. */
+  viewChat(id: number): Promise<ViewChatTurn[]>;
+  viewChatSave(id: number, chat: ViewChatTurn[]): Promise<void>;
   /** Una llamada de una View a la API de datos, con sus permisos. */
   viewCall(id: number, method: string, params: unknown): Promise<unknown>;
   /** Guarda la View en la carpeta de descargas; devuelve el nombre del fichero. */
@@ -394,6 +399,8 @@ async function tauriBackend(): Promise<Backend> {
     viewDelete: (id) => invoke<void>('view_delete', { id }),
     viewRevisions: (id) => invoke<ViewRevision[]>('view_revisions', { id }),
     viewRestore: (id, revision) => invoke<View>('view_restore', { id, revision }),
+    viewChat: (id) => invoke<ViewChatTurn[]>('view_chat', { id }),
+    viewChatSave: (id, chat) => invoke<void>('view_chat_save', { id, chat }),
     viewCall: (id, method, params) => invoke<unknown>('view_call', { id, method, params }),
     viewExport: (id) => invoke<string>('view_export', { id }),
     viewInspect: (content) => invoke<{ manifest: ViewManifest; source: string }>('view_inspect', { content }),

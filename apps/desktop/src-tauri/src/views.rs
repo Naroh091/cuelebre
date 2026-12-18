@@ -35,12 +35,12 @@ const AI_PROMPT_CHARS: usize = 60_000;
 const EXPORT_FORMAT: &str = "cuelebre-view";
 
 #[tauri::command]
-pub fn views_list(state: State<'_, AppState>) -> CommandResult<Vec<View>> {
+pub async fn views_list(state: State<'_, AppState>) -> CommandResult<Vec<View>> {
     with_store(&state, |store| store.views())
 }
 
 #[tauri::command]
-pub fn view_source(
+pub async fn view_source(
     state: State<'_, AppState>,
     id: i64,
     revision: Option<i64>,
@@ -51,7 +51,7 @@ pub fn view_source(
 
 /// Instala una View propia o copiada de una plantilla. Empieza sin permisos.
 #[tauri::command]
-pub fn view_create(
+pub async fn view_create(
     state: State<'_, AppState>,
     manifest: Manifest,
     source: String,
@@ -70,7 +70,7 @@ pub fn view_create(
 }
 
 #[tauri::command]
-pub fn view_update(
+pub async fn view_update(
     state: State<'_, AppState>,
     id: i64,
     manifest: Manifest,
@@ -83,12 +83,16 @@ pub fn view_update(
 }
 
 #[tauri::command]
-pub fn view_grant(state: State<'_, AppState>, id: i64, grants: Vec<String>) -> CommandResult<View> {
+pub async fn view_grant(
+    state: State<'_, AppState>,
+    id: i64,
+    grants: Vec<String>,
+) -> CommandResult<View> {
     with_store(&state, |store| store.grant_view(id, &grants))
 }
 
 #[tauri::command]
-pub fn view_pin(state: State<'_, AppState>, id: i64, pinned: bool) -> CommandResult<()> {
+pub async fn view_pin(state: State<'_, AppState>, id: i64, pinned: bool) -> CommandResult<()> {
     with_store(&state, |store| store.pin_view(id, pinned))
 }
 
@@ -105,13 +109,42 @@ pub async fn view_delete(app: AppHandle, id: i64) -> CommandResult<()> {
 }
 
 #[tauri::command]
-pub fn view_revisions(state: State<'_, AppState>, id: i64) -> CommandResult<Vec<Revision>> {
+pub async fn view_revisions(state: State<'_, AppState>, id: i64) -> CommandResult<Vec<Revision>> {
     with_store(&state, |store| store.view_revisions(id))
 }
 
 #[tauri::command]
-pub fn view_restore(state: State<'_, AppState>, id: i64, revision: i64) -> CommandResult<View> {
+pub async fn view_restore(
+    state: State<'_, AppState>,
+    id: i64,
+    revision: i64,
+) -> CommandResult<View> {
     with_store(&state, |store| store.restore_view(id, revision))
+}
+
+/// Lo hablado con el constructor al hacer una View, para enseñarlo al editarla.
+#[tauri::command]
+pub async fn view_chat(state: State<'_, AppState>, id: i64) -> CommandResult<Value> {
+    let chat = with_store(&state, |store| store.view_chat(id))?.unwrap_or_default();
+    Ok(serde_json::from_str(&chat).unwrap_or_else(|_| json!([])))
+}
+
+/// Guarda lo hablado con el constructor: solo lo pedido y lo respondido.
+#[tauri::command]
+pub async fn view_chat_save(
+    state: State<'_, AppState>,
+    id: i64,
+    chat: Vec<ChatTurn>,
+) -> CommandResult<()> {
+    let chat = serde_json::to_string(&chat).map_err(text)?;
+    with_store(&state, |store| store.set_view_chat(id, &chat)).map(|_| ())
+}
+
+/// Un intercambio con el constructor.
+#[derive(Serialize, Deserialize)]
+pub struct ChatTurn {
+    q: String,
+    a: String,
 }
 
 /// Atiende una llamada de una View a la API de datos.
@@ -229,7 +262,11 @@ struct Exported {
 /// Guarda una View como fichero en la carpeta de descargas, para llevarla a
 /// otro equipo. Devuelve el nombre del fichero.
 #[tauri::command]
-pub fn view_export(app: AppHandle, state: State<'_, AppState>, id: i64) -> CommandResult<String> {
+pub async fn view_export(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+) -> CommandResult<String> {
     let (view, source) = with_store(&state, |store| {
         Ok((store.view(id)?, store.view_source(id, None)?))
     })?;
@@ -285,7 +322,7 @@ pub fn view_inspect(content: String) -> CommandResult<Inspected> {
 
 /// Instala una View que viene de un fichero. Empieza sin ningún permiso.
 #[tauri::command]
-pub fn view_import(state: State<'_, AppState>, content: String) -> CommandResult<View> {
+pub async fn view_import(state: State<'_, AppState>, content: String) -> CommandResult<View> {
     let (manifest, source) = parse_export(&content)?;
     with_store(&state, |store| {
         store.create_view(manifest, &source, "imported")
@@ -333,6 +370,7 @@ Aspecto
 - Ya hay una hoja de estilo: tipografía, button (y button.primary), input, select, table, y las clases .card, .row, .pill, .muted, .bad. Escribe solo lo que falte.
 - Colores, siempre con estas variables, que siguen el tema claro u oscuro: --bg1 --bg2 --bg3 (fondos), --ink --ink2 --mut (texto), --line --line2 (bordes), --acc (acento) --acc-text, --bad, --ok, --r1 --r2 (radios). No escribas colores fijos.
 - Textos de la interfaz en español, breves, sin mayúsculas de título.
+- Si hace un trabajo largo (repasar muchos correos, llamar al modelo una vez por correo), guarda lo que va sacando con cuelebre.data.set según avanza y al arrancar retoma desde ahí: la View puede cerrarse a medias. Enseña por dónde va.
 - Enseña un estado mientras carga y otro si no hay nada. Si una llamada falla, di por qué con error.message.
 - Al insertar texto del correo usa textContent, nunca innerHTML: el contenido de los mensajes es de terceros."#;
 

@@ -7,9 +7,13 @@
   import Icon from './Icon.svelte';
   import ViewEditor from './ViewEditor.svelte';
   import ViewFrame from './ViewFrame.svelte';
+  import ViewPage from './ViewPage.svelte';
 
   const screen = $derived(views.screen);
-  const page = $derived(screen?.kind === 'page' ? views.get(screen.id) : undefined);
+  // La que se abre se queda montada: lo que esté haciendo sigue aunque se salga de ella.
+  $effect(() => {
+    if (screen?.kind === 'page') views.keep(screen.id);
+  });
   let picker = $state<HTMLInputElement>();
   /** La View con el menú de gestión abierto, y la que se está renombrando. */
   let menuFor = $state<number | null>(null);
@@ -63,28 +67,16 @@
       .map((g) => grantText(g, '').name.toLowerCase());
 </script>
 
+{#each views.alive as vid (vid)}
+  <ViewPage id={vid} shown={screen?.kind === 'page' && screen.id === vid} />
+{/each}
 {#if screen?.kind === 'edit'}
   {#key `${screen.id}`}
     <ViewEditor id={screen.id} from={screen.from} />
   {/key}
-{:else if screen?.kind === 'page' && page}
-  <div class="full">
-    <header>
-      <button class="ib" onclick={() => (views.screen = { kind: 'home' })} aria-label="Volver a todas las Views" title="Todas las Views"><span class="back"><Icon name="chev" /></span></button>
-      <h2>{page.manifest.name}</h2>
-      <span class="grow"></span>
-      {#if grantable(page.manifest).length}<button class="btn sm" onclick={() => (views.consent = page)}><Icon name="shield" size={13} /> Permisos</button>{/if}
-      <button class="btn sm" onclick={() => (views.screen = { kind: 'edit', id: page.id })}><Icon name="draft" size={13} /> Editar</button>
-    </header>
-    {#await views.source(page) then source}
-      {#key page.granted.join()}
-        <ViewFrame id={page.id} {source} placement="page" title={page.manifest.name} onbadge={(b) => views.setBadge(page.id, b)} />
-      {/key}
-    {:catch}
-      <p class="none">No se ha podido cargar esta View.</p>
-    {/await}
-  </div>
-{:else}
+{:else if screen?.kind === 'page'}
+  {#if !views.get(screen.id)}<p class="none gone">Esa View ya no existe.</p>{/if}
+{:else if screen}
   <div class="home scroll">
     <div class="top">
       <div>
@@ -179,31 +171,8 @@
     overflow-y: auto;
     padding: 22px 28px 32px;
   }
-  .full {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 14px 8px 8px;
-    border-bottom: 1px solid var(--line2);
-  }
-  .back {
-    display: inline-flex;
-    transform: rotate(90deg);
-  }
-  .grow {
-    flex: 1;
-  }
   h2 {
     font: 600 18px var(--ui);
-  }
-  header h2 {
-    font-size: 14px;
   }
   h3 {
     font: 600 13px var(--ui);
@@ -226,6 +195,9 @@
   .none {
     color: var(--mut);
     padding: 8px 0;
+  }
+  .gone {
+    padding: 22px 28px;
   }
   .acts {
     display: flex;

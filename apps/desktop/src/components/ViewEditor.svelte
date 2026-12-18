@@ -8,13 +8,15 @@
   import { grantText, views } from '../lib/views.svelte';
   import type { Template } from '../views/templates';
   import Icon from './Icon.svelte';
+  import Markdown from './Markdown.svelte';
   import ViewFrame from './ViewFrame.svelte';
 
   let { id, from }: { id: number | null; from?: Template } = $props();
 
   const BLANK = `<h1>Mi View</h1>\n<p class="muted" id="estado">Cargando…</p>\n<script>\n  cuelebre.accounts().then((cuentas) => {\n    document.getElementById('estado').textContent = 'Cuentas: ' + cuentas.map((c) => c.email).join(', ');\n  });\n<\/script>\n`;
   type Version = { manifest: ViewManifest; source: string };
-  type Turn = { q: string; a: string; step: string | null; busy: boolean; error: string | null };
+  /** `old`: de una sesión anterior, guardado con la View. */
+  type Turn = { q: string; a: string; step: string | null; busy: boolean; error: string | null; old?: boolean };
 
   const existing = untrack(() => (id === null ? undefined : views.get(id)));
   let manifest = $state<ViewManifest>(structuredClone(untrack(() => $state.snapshot(existing?.manifest) ?? from?.manifest)) ?? { name: '', description: '', placement: 'page', permissions: [], hosts: [], api: 1 });
@@ -34,6 +36,10 @@
   let revisions = $state<ViewRevision[] | null>(null);
   let saving = $state(false);
   let log = $state<HTMLDivElement>();
+  /** La muestra con el correo de verdad en vez de con datos de ejemplo. Solo en una View ya guardada. */
+  let real = $state(false);
+  /** Lo pedido en esta sesión: el constructor solo recuerda esto. */
+  let asked = 0;
   /** La previsualización de la que el constructor espera noticias. */
   let awaiting: number | null = null;
   let stop: (() => void) | null = null;
@@ -58,6 +64,9 @@
           problem = errorText(e);
         }
         loaded = true;
+        // Lo hablado al hacerla, para tenerlo delante. Si no se puede leer, se sigue sin ello.
+        const past = await b.viewChat(existing.id).catch(() => []);
+        if (!gone && !turns.length) turns = past.map((t) => ({ ...t, step: null, busy: false, error: null, old: true }));
       }
       const stopListening = await b.onViewPreview((p) => {
         // Solo lo que pide el constructor de esta sesión.
@@ -66,6 +75,8 @@
         manifest = { ...p.manifest, hosts: [], api: 1 };
         source = p.source;
         awaiting = p.id;
+        // El constructor prueba siempre con datos de ejemplo: de tu correo no le llega nada.
+        real = false;
         show();
         tab = 'preview';
       });
@@ -112,7 +123,8 @@
     ask = '';
     turns.push({ q, a: '', step: null, busy: true, error: null });
     const turn = turns[turns.length - 1]!;
-    const first = turns.length === 1;
+    const first = asked === 0;
+    asked += 1;
     const r = ai.run<ViewBuilt>(
       (b, token) => b.viewBuild(chat, q, first && source.trim() && source !== BLANK ? source : null, limit, token),
       (e) => {
@@ -155,11 +167,13 @@
     try {
       if (id === null) {
         const v = await views.create(m, source, from?.key ?? null);
+        await keepChat(v.id);
         if (v.manifest.placement === 'panel') await views.pin(v, true);
         views.screen = v.manifest.placement === 'page' ? { kind: 'page', id: v.id } : { kind: 'home' };
         app.say(v.manifest.placement === 'panel' ? 'Guardada. La verás junto a las conversaciones.' : 'Guardada.');
       } else {
         await views.update(id, m, source, turns.at(-1)?.q.slice(0, 80) ?? 'Cambio a mano');
+        await keepChat(id);
         saved = { manifest: m, source };
         revisions = null;
         app.say('Guardada.');
@@ -168,6 +182,14 @@
       app.say(`No se ha podido guardar: ${errorText(e)}`, true);
     }
     saving = false;
+  }
+
+  /** Guarda con la View lo pedido y lo respondido, para verlo al volver a editarla. */
+  async function keepChat(view: number) {
+    const chat = turns.filter((t) => !t.busy && t.a).map((t) => ({ q: t.q.slice(0, 4000), a: t.a.slice(0, 8000) }));
+    if (!chat.length) return;
+    // Que no se guarde la conversación no impide guardar la View.
+    await (await api()).viewChatSave(view, chat.slice(-40)).catch(() => {});
   }
 
   async function toggleRevisions() {
@@ -237,9 +259,10 @@
           </div>
         {/if}
         {#each turns as t, i (i)}
+          {#if t.old && i === 0}<p class="past">Lo que hablaste al hacerla. El constructor no lo recuerda: parte de la View como está ahora.</p>{/if}
           <p class="q">{t.q}</p>
           <div class="a">
-            {#if t.a}<p>{t.a}</p>{/if}
+            {#if t.a}<Markdown text={t.a} />{/if}
             {#if t.step}<p class="step"><Icon name="sync" size={13} spin /> {t.step}…</p>{:else if t.busy && !t.a}<p class="step"><Icon name="sync" size={13} spin /> Pensando…</p>{/if}
             {#if t.error}<p class="err" role="alert">{t.error}</p>{/if}
           </div>
@@ -285,16 +308,25 @@
 
     <section class="main" aria-label="La View">
       <div class="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === 'preview'} onclick={() => (tab = 'preview')}>Muestra con datos de ejemplo</button>
+        <button role="tab" aria-selected={tab === 'preview'} onclick={() => (tab = 'preview')}>Muestra</button>
         <button role="tab" aria-selected={tab === 'code'} onclick={() => (tab = 'code')}>Código</button>
         {#if problem && tab === 'code'}<span class="err">Falla: {problem}</span>{/if}
+        {#if tab === 'preview'}
+          <label class="with" title={id === null ? 'Guarda la View para probarla con tu correo.' : 'Con tu correo usa los permisos que ya le has dado, y lo que guarde se queda guardado.'}>
+            Con
+            <select value={real ? 'real' : 'mock'} onchange={(e) => ((real = e.currentTarget.value === 'real'), show())} disabled={busy} aria-label="Con qué datos se prueba">
+              <option value="mock">datos de ejemplo</option>
+              <option value="real" disabled={id === null}>tu correo{id === null ? ' (guárdala antes)' : ''}</option>
+            </select>
+          </label>
+        {/if}
       </div>
       {#if !loaded}
         <p class="step pad"><Icon name="sync" size={13} spin /> Cargando…</p>
       {:else if tab === 'preview'}
         <div class="stage" class:narrow={manifest.placement === 'panel'}>
           {#key seq}
-            <ViewFrame id={null} source={shown} placement={manifest.placement} mock {mockGrants} thread={1} title={`Muestra de ${manifest.name || 'la View'}`} onreport={onReport} />
+            <ViewFrame id={real ? id : null} source={shown} placement={manifest.placement} mock={!real} {mockGrants} thread={real ? (app.openThread?.id ?? null) : 1} title={`Muestra de ${manifest.name || 'la View'}`} onreport={onReport} />
           {/key}
         </div>
       {:else}
@@ -357,6 +389,21 @@
     min-height: 0;
     overflow-y: auto;
     padding: 14px;
+  }
+  .past {
+    font-size: 12px;
+    color: var(--mut);
+    line-height: 1.4;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line2);
+  }
+  .with {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--ink2);
   }
   .intro p,
   .a p {

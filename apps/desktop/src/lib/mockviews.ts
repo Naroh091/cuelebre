@@ -1,15 +1,15 @@
 // Views de mentira para el navegador. Guardan en memoria y contestan a la API con los datos de ejemplo.
 // `?views` trae dos instaladas; el constructor «escribe» siempre la misma View, primero con un fallo.
-import type { Backend, View, ViewGrant, ViewManifest, ViewPreview, ViewRevision } from './api';
+import type { Backend, View, ViewChatTurn, ViewGrant, ViewManifest, ViewPreview, ViewRevision } from './api';
 import { emitAi } from './mockai';
 import { mockCall, needs, type MockStore } from '../views/mockdata';
 import { TEMPLATES } from '../views/templates';
 
 type Part = Pick<
   Backend,
-  'viewsList' | 'viewSource' | 'viewCreate' | 'viewUpdate' | 'viewGrant' | 'viewPin' | 'viewDelete' | 'viewRevisions' | 'viewRestore' | 'viewCall' | 'viewExport' | 'viewInspect' | 'viewImport' | 'viewBuild' | 'viewBuildForget' | 'viewPreviewReport' | 'onViewPreview'
+  'viewsList' | 'viewSource' | 'viewCreate' | 'viewUpdate' | 'viewGrant' | 'viewPin' | 'viewDelete' | 'viewRevisions' | 'viewRestore' | 'viewChat' | 'viewChatSave' | 'viewCall' | 'viewExport' | 'viewInspect' | 'viewImport' | 'viewBuild' | 'viewBuildForget' | 'viewPreviewReport' | 'onViewPreview'
 >;
-type Stored = View & { source: string; revisions: (ViewRevision & { source: string; manifest: ViewManifest })[]; store: MockStore };
+type Stored = View & { source: string; revisions: (ViewRevision & { source: string; manifest: ViewManifest })[]; store: MockStore; chat: ViewChatTurn[] };
 
 const BUILT = `<style>.n{font-size:30px;font-weight:650}</style>
 <h1>Sin leer</h1>
@@ -42,7 +42,7 @@ export function mockViews(): Part {
   const add = (manifest: ViewManifest, source: string, origin: string): Stored => {
     const m = check(manifest, source);
     const revision = nextRevision++;
-    const v: Stored = { id: nextId++, manifest: m, origin, granted: [], pinned: false, badge: null, createdAt: now(), updatedAt: now(), revision, source, revisions: [{ id: revision, at: now(), note: 'Primera versión', source, manifest: m }], store: new Map() };
+    const v: Stored = { id: nextId++, manifest: m, origin, granted: [], pinned: false, badge: null, createdAt: now(), updatedAt: now(), revision, source, revisions: [{ id: revision, at: now(), note: 'Primera versión', source, manifest: m }], store: new Map(), chat: [] };
     views.push(v);
     return v;
   };
@@ -102,6 +102,12 @@ export function mockViews(): Part {
     async viewRevisions(id) {
       return find(id).revisions.map(({ id: rid, at, note }) => ({ id: rid, at, note }));
     },
+    async viewChat(id) {
+      return structuredClone(find(id).chat);
+    },
+    async viewChatSave(id, chat) {
+      find(id).chat = structuredClone(chat);
+    },
     async viewRestore(id, revision) {
       const v = find(id);
       const r = v.revisions.find((x) => x.id === revision);
@@ -146,7 +152,7 @@ export function mockViews(): Part {
       // La primera vez falla, para que se vea que el constructor corrige.
       const first = await attempt(BUILT.replace("getElementById('n')", "getElementById('nada')"), 'Primera versión');
       const second = first ? await attempt(BUILT, 'Corrige el contador') : '';
-      const text = `He hecho una View que cuenta las conversaciones sin leer y pone el número junto a su nombre.${first ? ' La primera versión fallaba al pintar y la he corregido.' : ''} No pide ningún permiso. (${ask.slice(0, 40)})${second ? ` Sigue fallando: ${second}` : ''}`;
+      const text = `He hecho una View que **cuenta las conversaciones sin leer** y pone el número junto a su nombre.\n\n- Usa \`cuelebre.search\`.\n- Se actualiza sola.\n\n${first ? ' La primera versión fallaba al pintar y la he corregido.' : ''} No pide ningún permiso. (${ask.slice(0, 40)})${second ? ` Sigue fallando: ${second}` : ''}`;
       for (const part of text.match(/.{1,24}/g) ?? []) {
         await wait(30);
         emitAi({ token, text: part });

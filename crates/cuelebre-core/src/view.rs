@@ -23,6 +23,8 @@ use crate::store::{Result, Store, StoreError};
 pub const API_VERSION: u32 = 1;
 /// Tamaño máximo del documento de una View.
 pub const MAX_SOURCE: usize = 512 * 1024;
+/// Lo que puede ocupar, como mucho, la conversación guardada con el constructor.
+pub const MAX_CHAT: usize = 256 * 1024;
 const MAX_VALUE: usize = 64 * 1024;
 const MAX_KEYS: i64 = 500;
 const MAX_REVISIONS: i64 = 30;
@@ -238,6 +240,26 @@ impl Store {
                 from_row,
             )
             .optional()?)
+    }
+
+    /// Lo hablado con el constructor al hacer esta View, en JSON.
+    pub fn view_chat(&self, id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT chat FROM view WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    }
+
+    /// Guarda lo hablado con el constructor. Lo que no quepa, no se guarda.
+    pub fn set_view_chat(&self, id: i64, chat: &str) -> Result<bool> {
+        if chat.len() > MAX_CHAT {
+            return Ok(false);
+        }
+        self.conn
+            .execute("UPDATE view SET chat = ?2 WHERE id = ?1", params![id, chat])?;
+        Ok(true)
     }
 
     /// El documento de una View: el vigente, o el de una versión concreta.
@@ -896,6 +918,29 @@ mod tests {
             .update_view(view.id, asking(&[]), PAGE, "Pide menos")
             .unwrap();
         assert!(narrower.granted.is_empty());
+    }
+
+    #[test]
+    fn the_builder_conversation_stays_with_its_view() {
+        let (mut store, _) = mailbox();
+        let view = store.create_view(asking(&[]), PAGE, "own").unwrap();
+        assert_eq!(store.view_chat(view.id).unwrap().as_deref(), Some("[]"));
+        assert!(
+            store
+                .set_view_chat(view.id, r#"[{"q":"a","a":"b"}]"#)
+                .unwrap()
+        );
+        assert!(
+            !store
+                .set_view_chat(view.id, &"x".repeat(MAX_CHAT + 1))
+                .unwrap()
+        );
+        assert_eq!(
+            store.view_chat(view.id).unwrap().as_deref(),
+            Some(r#"[{"q":"a","a":"b"}]"#)
+        );
+        store.delete_view(view.id).unwrap();
+        assert_eq!(store.view_chat(view.id).unwrap(), None);
     }
 
     #[test]

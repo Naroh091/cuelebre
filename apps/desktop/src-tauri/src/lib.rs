@@ -196,6 +196,8 @@ pub fn run() {
             views::view_delete,
             views::view_revisions,
             views::view_restore,
+            views::view_chat,
+            views::view_chat_save,
             views::view_call,
             views::view_export,
             views::view_inspect,
