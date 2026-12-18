@@ -35,8 +35,9 @@
   <div class="menu scroll" role="menu" tabindex="-1" aria-label={m.title ?? 'Opciones'} bind:this={el} onkeydown={onKey} style:top={`${m.y}px`} style:left={m.right ? 'auto' : `${m.x}px`} style:right={m.right ? `${m.x}px` : 'auto'}>
     {#if m.title}<div class="mt">{m.title}</div>{/if}
     {#each m.items as item (item.label)}
+      {#if item.sep}<hr />{/if}
       <button role="menuitem" class:danger={item.danger} onclick={() => pick(item)}>
-        {#if item.icon}<Icon name={item.icon} />{/if}<span>{item.label}</span>
+        {#if item.icon}<Icon name={item.icon} />{/if}<span>{item.label}</span>{#if item.hint}<kbd>{item.hint}</kbd>{/if}
       </button>
     {:else}
       <div class="mt">No hay opciones disponibles.</div>
@@ -78,6 +79,18 @@
   button.danger:focus-visible {
     background: var(--bad-bg);
     color: var(--bad);
+  }
+  hr {
+    margin: 4px 6px;
+    border: 0;
+    border-top: 1px solid var(--line2);
+  }
+  kbd {
+    margin-left: auto;
+    padding-left: 16px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--mut);
   }
   .mt {
     font-size: 11.5px;

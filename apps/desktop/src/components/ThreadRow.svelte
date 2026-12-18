@@ -4,7 +4,9 @@
   import { app } from '../lib/app.svelte';
   import type { Thread } from '../lib/api';
   import { compose } from '../lib/compose.svelte';
-  import { accountColor, addrName, initials, relTime, shortName } from '../lib/format';
+  import { accountColor, addrName, folderIcon, folderName, initials, relTime, shortName } from '../lib/format';
+  import { KEYS } from '../lib/shortcuts';
+  import { ui, type MenuItem } from '../lib/ui.svelte';
   import { swipe } from '../lib/swipe';
   import Icon from './Icon.svelte';
   import Marked from './Marked.svelte';
@@ -35,6 +37,49 @@
     void app.open(t);
   }
 
+  /** Abre la conversación y responde a su último mensaje. */
+  async function respond(mode: 'reply' | 'replyAll' | 'forward') {
+    if (open) compose.park();
+    await app.open(t);
+    compose.respondLast(mode);
+  }
+
+  /** Botón derecho (o la tecla de menú): lo que se suele hacer con una conversación, sin abrirla antes. */
+  function menu(e: MouseEvent) {
+    e.preventDefault();
+    const row = e.currentTarget as HTMLElement;
+    // Con el teclado no hay puntero: sale pegado a la fila.
+    const box = row.getBoundingClientRect();
+    const [x, y] = e.clientX || e.clientY ? [e.clientX, e.clientY] : [box.left + 48, box.top + 28];
+    app.cursorKey = `${t.accountId}:${t.id}`;
+    const items: MenuItem[] = [
+      { label: 'Responder', icon: 'reply', hint: KEYS.reply, run: () => void respond('reply') },
+      { label: 'Responder a todos', icon: 'replyall', hint: KEYS.replyAll, run: () => void respond('replyAll') },
+      { label: 'Reenviar', icon: 'forward', hint: 'F', run: () => void respond('forward') },
+      { label: unread ? 'Marcar como leído' : 'Marcar como no leído', icon: 'mail', hint: 'U', sep: true, run: () => void app.toggleSeen(t) },
+      { label: flagged ? 'Quitar de destacados' : 'Destacar', icon: 'star', hint: 'S', run: () => void app.toggleFlag(t) },
+    ];
+    if (app.canArchive(t)) items.push({ label: 'Archivar', icon: 'archive', hint: 'E', sep: true, run: () => void app.archive(t) });
+    const targets = app.moveTargets(t);
+    if (targets.length)
+      items.push({
+        label: 'Mover a…',
+        icon: 'move',
+        hint: 'V',
+        sep: !app.canArchive(t),
+        run: () =>
+          ui.openMenuAt(
+            x,
+            y,
+            row,
+            targets.map((f) => ({ label: folderName(f), icon: folderIcon(f), run: () => void app.moveTo(t, f) })),
+            'Mover a',
+          ),
+      });
+    items.push({ label: 'Eliminar', icon: 'trash', hint: KEYS.trash, danger: true, run: () => void app.trash(t) });
+    ui.openMenuAt(x, y, row, items);
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
@@ -57,6 +102,7 @@
   tabindex={cursor || open ? 0 : -1}
   data-cursor={cursor ? '' : undefined}
   onclick={show}
+  oncontextmenu={menu}
   onkeydown={onKey}
   onfocus={() => (app.cursorKey = `${t.accountId}:${t.id}`)}
 >

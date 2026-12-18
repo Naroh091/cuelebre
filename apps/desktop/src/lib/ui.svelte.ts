@@ -1,7 +1,8 @@
 // Capas flotantes compartidas: un menú anclado a un botón y un diálogo de confirmación propio.
 import type { IconName } from './icons';
 
-export type MenuItem = { label: string; icon?: IconName | string; hint?: string; danger?: boolean; run: () => void };
+/** `sep`: empieza un grupo, con una raya encima. */
+export type MenuItem = { label: string; icon?: IconName | string; hint?: string; danger?: boolean; sep?: boolean; run: () => void };
 type MenuState = { x: number; y: number; right: boolean; title: string | null; items: MenuItem[]; anchor: HTMLElement };
 type ConfirmState = { title: string; body: string; action: string; run: () => void; focusBack: HTMLElement | null };
 
@@ -19,6 +20,12 @@ class UiState {
     const r = anchor.getBoundingClientRect();
     const right = r.left > innerWidth - 260;
     this.menu = { x: right ? innerWidth - r.right : r.left, y: Math.min(r.bottom + 4, innerHeight - 60), right, title, items, anchor };
+  }
+
+  /** Menú contextual: sale donde está el puntero, sin salirse de la ventana. `anchor` recupera el foco al cerrar. */
+  openMenuAt(x: number, y: number, anchor: HTMLElement, items: MenuItem[], title: string | null = null) {
+    const tall = Math.min(items.length * 32 + (title ? 36 : 12), innerHeight * 0.6);
+    this.menu = { x: Math.max(4, Math.min(x, innerWidth - 250)), y: Math.max(4, Math.min(y, innerHeight - tall - 8)), right: false, title, items, anchor };
   }
 
   closeMenu(refocus = true) {

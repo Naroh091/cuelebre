@@ -729,6 +729,12 @@ class AppState {
     return this.roleFolder(accountId, 'archive') ?? this.roleFolder(accountId, 'all');
   }
 
+  /** Carpetas a las que tiene sentido mover una conversación desde donde se está viendo. */
+  moveTargets(t: Thread): Folder[] {
+    const current = this.viewFolder?.id;
+    return this.sortedFolders(t.accountId).filter((f) => f.id !== current && f.role !== 'flagged' && f.role !== 'important' && f.role !== 'drafts' && f.role !== 'sent');
+  }
+
   canArchive(t: Thread): boolean {
     const dest = this.archiveFolder(t.accountId);
     return !!dest && dest.id !== this.#contextFolder(t);

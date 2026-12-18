@@ -26,12 +26,10 @@
   function moveMenu(e: MouseEvent) {
     const thread = t;
     if (!thread) return;
-    const current = app.viewFolder?.id;
     ui.openMenu(
       e.currentTarget as HTMLElement,
       app
-        .sortedFolders(thread.accountId)
-        .filter((f) => f.id !== current && f.role !== 'flagged' && f.role !== 'important' && f.role !== 'drafts' && f.role !== 'sent')
+        .moveTargets(thread)
         .map((f) => ({ label: folderName(f), icon: folderIcon(f), run: () => void app.moveTo(thread, f) })),
       'Mover a',
     );
