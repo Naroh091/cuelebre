@@ -1,0 +1,47 @@
+<style>
+  td:last-child { text-align: right; white-space: nowrap; }
+  td button { padding: 2px 9px; font-size: 12.5px; }
+  .n { text-align: right; }
+  select { margin-bottom: 12px; }
+</style>
+<h1>Quién te escribe más</h1>
+<p class="muted">Los remitentes con más correo en los últimos tres meses. Sirve para ver de un vistazo qué boletines y avisos ya no lees, y quitarlos de la bandeja.</p>
+<select id="account" aria-label="Cuenta"></select>
+<table>
+  <thead><tr><th>Remitente</th><th class="n">Mensajes</th><th class="n">Sin leer</th><th></th></tr></thead>
+  <tbody id="rows"><tr><td colspan="4" class="muted">Cargando…</td></tr></tbody>
+</table>
+<p class="muted" id="status" role="status"></p>
+<script>
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const select = document.getElementById('account'); const rows = document.getElementById('rows'); const status = document.getElementById('status');
+
+  async function load() {
+    try {
+      const list = await cuelebre.counts({ account: select.value, by: 'sender', since: Math.floor(Date.now() / 1000) - 90 * 86400, limit: 40 });
+      rows.replaceChildren();
+      for (const s of list) {
+        const tr = el('tr'); const name = el('td'); name.append(el('b', '', s.name || s.key), el('small', '', ' ' + s.key));
+        const see = el('button', '', 'Ver'); see.addEventListener('click', () => cuelebre.open.search('from:' + s.key));
+        const tidy = el('button', '', 'Archivar lo que hay en la bandeja');
+        tidy.addEventListener('click', async () => {
+          tidy.disabled = true;
+          try {
+            const found = await cuelebre.search({ query: 'from:' + s.key + ' in:inbox', account: select.value, limit: 50 });
+            for (const t of found) await cuelebre.archive({ thread: t.thread });
+            status.textContent = found.length ? 'Archivadas ' + found.length + ' conversaciones de ' + (s.name || s.key) + '.' : 'No había nada suyo en la bandeja.';
+          } catch (error) { status.textContent = 'No se ha podido archivar: ' + error.message; }
+          tidy.disabled = false;
+        });
+        const acts = el('td'); acts.append(see, ' ', tidy);
+        tr.append(name, el('td', 'n', String(s.total)), el('td', 'n', String(s.unread)), acts); rows.append(tr);
+      }
+      if (!list.length) { const tr = el('tr'); const td = el('td', 'muted', 'Todavía no hay correo que contar.'); td.colSpan = 4; tr.append(td); rows.append(tr); }
+    } catch (error) { rows.replaceChildren(); status.textContent = 'No se ha podido cargar: ' + error.message; }
+  }
+
+  (async () => {
+    for (const a of await cuelebre.accounts()) { const o = el('option', '', a.email); o.value = a.account; select.append(o); }
+    select.addEventListener('change', load); load();
+  })();
+</script>

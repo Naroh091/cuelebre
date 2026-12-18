@@ -1,0 +1,39 @@
+<style>
+  body { padding: 12px 14px; }
+  .item { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line2); border-radius: 0; background: none; padding: 7px 0; font-weight: 400; }
+  .item b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  textarea { width: 100%; min-height: 70px; resize: vertical; }
+  h3 { margin-top: 16px; }
+</style>
+<div id="box"><p class="muted">Abre una conversación para ver aquí con quién hablas.</p></div>
+<script>
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const box = document.getElementById('box');
+  let turn = 0;
+
+  async function show(thread) {
+    const mine = ++turn;
+    if (!thread) return box.replaceChildren(el('p', 'muted', 'Abre una conversación para ver aquí con quién hablas.'));
+    try {
+      const open = await cuelebre.thread({ thread });
+      const me = (await cuelebre.accounts()).map((a) => a.email.toLowerCase());
+      const all = open.messages.flatMap((m) => m.from);
+      const from = all.find((f) => !me.some((m) => f.toLowerCase().includes(m))) || all[0] || '';
+      const email = (/<(.+)>/.exec(from) || [0, from])[1]; const name = from.replace(/\s*<.+>/, '') || email;
+      const others = (await cuelebre.search({ query: 'from:' + email, limit: 8 })).filter((t) => t.thread !== thread);
+      const note = (await cuelebre.data.get('nota:' + email)) || '';
+      if (mine !== turn) return;
+      const area = el('textarea'); area.value = note; area.placeholder = 'Solo la ves tú. Se guarda al salir del cuadro.'; area.setAttribute('aria-label', 'Nota sobre ' + name);
+      area.addEventListener('change', () => (area.value.trim() ? cuelebre.data.set('nota:' + email, area.value) : cuelebre.data.delete('nota:' + email)));
+      const list = el('div');
+      for (const t of others) { const b = el('button', 'item'); b.append(el('b', '', t.subject || '(sin asunto)'), el('span', 'muted', t.date.slice(0, 10))); b.addEventListener('click', () => cuelebre.open.thread(t.thread)); list.append(b); }
+      if (!others.length) list.append(el('p', 'muted', 'Es la única conversación con esta persona.'));
+      const write = el('button', '', 'Escribirle'); write.addEventListener('click', () => cuelebre.open.compose({ to: [email] }));
+      box.replaceChildren(el('h2', '', name), el('p', 'muted', email), write, el('h3', '', 'Tu nota'), area, el('h3', '', 'Otras conversaciones'), list);
+    } catch (error) {
+      if (mine === turn) box.replaceChildren(el('p', 'bad', error.message));
+    }
+  }
+  cuelebre.on('thread', show);
+  cuelebre.ready.then((context) => show(context.thread));
+</script>

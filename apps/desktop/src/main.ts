@@ -8,6 +8,10 @@ import { inTauri } from './lib/api';
 import { listenMenu } from './lib/shortcuts';
 import { trackWindowButtons } from './lib/titlebar';
 
+// La aplicación solo arranca como página principal. Dentro de un marco (una View que navegase hasta
+// aquí, por ejemplo) no hace nada: así nadie la maneja desde fuera.
+if (window.top !== window.self) throw new Error('Cuelebre no funciona dentro de un marco');
+
 const target = document.getElementById('app');
 if (!target) throw new Error('Falta el elemento #app');
 

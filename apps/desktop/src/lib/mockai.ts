@@ -11,9 +11,12 @@ type World = { params: URLSearchParams; accountIds: () => string[]; subjectOf: (
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const handlers = new Set<(e: AiEvent) => void>();
+/** Para los demás trozos del sustituto que también hablan por el canal de la IA. */
+export const emitAi = (e: AiEvent) => handlers.forEach((h) => h(e));
+
 export function mockAi(w: World): Ai {
   const { params } = w;
-  const handlers = new Set<(e: AiEvent) => void>();
   const confirmHandlers = new Set<(e: AiConfirm) => void>();
   const stopped = new Set<number>();
   const waiting = new Map<number, (allow: boolean) => void>();

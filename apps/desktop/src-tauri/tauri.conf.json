@@ -12,7 +12,7 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: cid:; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; script-src 'self' 'sha256-WqMoXx1zYBdE3TlldJ7vLLqG1HY9d6TFc+jhDONrrHg=' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: cid:; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
     }
   },
   "plugins": {

@@ -340,6 +340,36 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX passage_by_model ON passage (account_id, model);
     ",
+    // 10: Views instaladas, sus versiones y los datos que guarda cada una.
+    "
+    CREATE TABLE view (
+        id          INTEGER PRIMARY KEY,
+        manifest    TEXT NOT NULL,
+        source      TEXT NOT NULL,
+        origin      TEXT NOT NULL DEFAULT 'own',
+        granted     TEXT NOT NULL DEFAULT '[]',
+        pinned      INTEGER NOT NULL DEFAULT 0,
+        badge       TEXT,
+        client_id   INTEGER REFERENCES client(id) ON DELETE SET NULL,
+        created_at  INTEGER NOT NULL DEFAULT (unixepoch()),
+        updated_at  INTEGER NOT NULL DEFAULT (unixepoch())
+    ) STRICT;
+    CREATE TABLE view_revision (
+        id        INTEGER PRIMARY KEY,
+        view_id   INTEGER NOT NULL REFERENCES view(id) ON DELETE CASCADE,
+        at        INTEGER NOT NULL DEFAULT (unixepoch()),
+        manifest  TEXT NOT NULL,
+        source    TEXT NOT NULL,
+        note      TEXT NOT NULL DEFAULT ''
+    ) STRICT;
+    CREATE INDEX view_revision_by_view ON view_revision (view_id, id);
+    CREATE TABLE view_data (
+        view_id  INTEGER NOT NULL REFERENCES view(id) ON DELETE CASCADE,
+        key      TEXT NOT NULL,
+        value    TEXT NOT NULL,
+        PRIMARY KEY (view_id, key)
+    ) STRICT;
+    ",
 ];
 
 /// Migración tras la que hay que contar a las personas del correo ya guardado.

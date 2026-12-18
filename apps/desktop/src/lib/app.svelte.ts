@@ -1,6 +1,7 @@
 // Estado de la aplicación: cuentas, carpetas, lista visible, hilo abierto y acciones.
 // La interfaz no guarda datos por su cuenta: pinta lo que devuelve el núcleo, aplica cada acción al momento
 // (optimista) y recarga cuando llega el aviso de sincronización.
+import { views } from './views.svelte';
 import { ai } from './ai.svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { api, errorText, type FoundEvent, type NewMailAccount, type Account, type Address, type Attachment, type Backend, type Folder, type FolderRole, type Message, type SavedDraft, type SyncStatus, type Thread } from './api';
@@ -29,6 +30,8 @@ export const threadKey = (t: Pick<Thread, 'accountId' | 'id'>) => `${t.accountId
 const byDate = (a: Thread, b: Thread) => (b.lastDate ?? 0) - (a.lastDate ?? 0);
 
 class AppState {
+  /** Sube cada vez que la sincronización trae o cambia algo: quien dependa del correo se entera. */
+  changes = $state(0);
   ready = $state(false);
   fatal = $state<string | null>(null);
   accounts = $state<Account[]>([]);
@@ -118,6 +121,7 @@ class AppState {
     try {
       this.#api = await api();
       offSynced = await this.#api.onSynced((e) => {
+        this.changes += 1;
         if (e.added || e.removed || e.flagsUpdated) void this.refresh(e.accountId);
       });
       offFound = await this.#api.onFound((e) => this.#onFound(e));
@@ -290,6 +294,7 @@ class AppState {
   // ---------- Lista ----------
 
   go(view: View): Promise<void> {
+    views.screen = null;
     this.#leaveSearch();
     this.view = view;
     this.closeThread();
@@ -458,6 +463,7 @@ class AppState {
 
   /** Abre una conversación de la que solo se sabe el número: la busca entre lo cargado o pregunta dónde está. */
   async revealThread(threadId: number) {
+    views.screen = null;
     const loaded = this.threads.filter((t) => t.id === threadId);
     if (loaded.length === 1 && loaded[0]) return this.open(loaded[0]);
     try {

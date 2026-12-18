@@ -1,0 +1,63 @@
+<style>
+  body { display: flex; flex-direction: column; height: 100vh; }
+  .board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; flex: 1; min-height: 0; }
+  .col { display: flex; flex-direction: column; min-height: 0; border-radius: var(--r2); background: var(--bg1); padding: 10px; }
+  .col h2 { display: flex; justify-content: space-between; }
+  .cards { overflow: auto; display: grid; gap: 8px; align-content: start; flex: 1; }
+  .card b { display: block; font-weight: 600; cursor: pointer; }
+  .card .row { margin-top: 8px; justify-content: space-between; }
+  .card button { padding: 2px 8px; font-size: 12px; }
+  .add { margin-top: 14px; }
+  .add .row { flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .add button { font-weight: 400; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+<h1>Tablero</h1>
+<p class="muted">Lleva las conversaciones que tienes entre manos. El tablero es tuyo: no cambia nada en el correo.</p>
+<div class="board" id="board"></div>
+<div class="add"><h3>Añadir de lo último que ha llegado</h3><div class="row" id="recent"><span class="muted">Cargando…</span></div></div>
+<script>
+  const COLS = [['todo', 'Pendiente'], ['doing', 'En curso'], ['done', 'Hecho']];
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  let cards = [];
+
+  async function save() { await cuelebre.data.set('cards', cards); cuelebre.badge(cards.filter((c) => c.col === 'todo').length || ''); draw(); }
+
+  function draw() {
+    const board = document.getElementById('board'); board.replaceChildren();
+    COLS.forEach(([key, name], index) => {
+      const col = el('section', 'col'); const head = el('h2'); const mine = cards.filter((c) => c.col === key);
+      head.append(el('span', '', name), el('span', 'muted', String(mine.length))); const list = el('div', 'cards');
+      for (const c of mine) {
+        const card = el('div', 'card'); const title = el('b', '', c.subject || '(sin asunto)');
+        title.addEventListener('click', () => cuelebre.open.thread(c.thread));
+        const row = el('div', 'row'); const moves = el('span', 'row');
+        if (index > 0) { const b = el('button', '', '←'); b.title = 'Pasar a ' + COLS[index - 1][1]; b.addEventListener('click', () => { c.col = COLS[index - 1][0]; save(); }); moves.append(b); }
+        if (index < COLS.length - 1) { const b = el('button', '', '→'); b.title = 'Pasar a ' + COLS[index + 1][1]; b.addEventListener('click', () => { c.col = COLS[index + 1][0]; save(); }); moves.append(b); }
+        const drop = el('button', '', 'Quitar'); drop.addEventListener('click', () => { cards = cards.filter((x) => x !== c); save(); });
+        row.append(moves, drop); card.append(title, el('small', '', c.who), row); list.append(card);
+      }
+      if (!mine.length) list.append(el('p', 'muted', 'Vacío.'));
+      col.append(head, list); board.append(col);
+    });
+  }
+
+  async function recent() {
+    const box = document.getElementById('recent'); box.replaceChildren();
+    for (const a of await cuelebre.accounts()) {
+      const inbox = (await cuelebre.folders({ account: a.account })).find((f) => f.role === 'inbox');
+      for (const t of await cuelebre.threads({ account: a.account, folder: inbox && inbox.folder, limit: 8 })) {
+        if (cards.some((c) => c.thread === t.thread)) continue;
+        const b = el('button', '', '+ ' + (t.subject || '(sin asunto)'));
+        b.addEventListener('click', () => { cards.push({ thread: t.thread, subject: t.subject, who: (t.from[0] || '').replace(/\s*<.+>/, ''), col: 'todo' }); save(); b.remove(); });
+        box.append(b);
+      }
+    }
+    if (!box.children.length) box.append(el('span', 'muted', 'Todo lo reciente ya está en el tablero.'));
+  }
+
+  (async () => {
+    try { cards = (await cuelebre.data.get('cards')) || []; draw(); await recent(); }
+    catch (error) { document.getElementById('board').replaceChildren(el('p', 'bad', 'No se ha podido cargar: ' + error.message)); }
+  })();
+  cuelebre.on('changed', recent);
+</script>

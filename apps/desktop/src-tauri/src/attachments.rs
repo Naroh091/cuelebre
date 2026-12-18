@@ -261,7 +261,7 @@ pub async fn attachment_data(
 }
 
 /// Crea un fichero nuevo en `dir` sin pisar los que haya: «a.pdf», «a (2).pdf»…
-fn create_unique(dir: &Path, name: &str) -> std::io::Result<(std::fs::File, String)> {
+pub fn create_unique(dir: &Path, name: &str) -> std::io::Result<(std::fs::File, String)> {
     let path = Path::new(name);
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
     let extension = path

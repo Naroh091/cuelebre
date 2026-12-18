@@ -15,6 +15,7 @@ mod snapshot;
 pub mod store;
 pub mod task;
 pub mod vector;
+pub mod view;
 
 pub use draft::{Draft, DraftAttachment, DraftContent, DraftMode, NewAttachment, RemoteDraft};
 pub use model::{Address, FolderRole, MessageFlags};

@@ -9,6 +9,10 @@
   import { UNDO_KEY, commandFor, fromMenu, isUndo, runCommand } from './lib/shortcuts';
   import { settings } from './lib/settings.svelte';
   import { ui } from './lib/ui.svelte';
+  import { views } from './lib/views.svelte';
+  import ViewConsent from './components/ViewConsent.svelte';
+  import ViewDock from './components/ViewDock.svelte';
+  import Views from './components/Views.svelte';
   import AppearancePanel from './components/AppearancePanel.svelte';
   import Ask from './components/Ask.svelte';
   import CommandPalette from './components/CommandPalette.svelte';
@@ -53,6 +57,7 @@
     let stopAgents = () => {};
     void agents.start().then((stop) => (gone ? stop() : (stopAgents = stop)));
     void app.start().then((stop) => (gone ? stop() : (stopApp = stop)));
+    void views.start();
     return () => {
       gone = true;
       stopLook();
@@ -126,6 +131,8 @@
       if (!e.repeat && app.undo()) e.preventDefault();
       return;
     }
+    // Con una View delante, las teclas de la lista no deben tocar un correo que no se ve.
+    if (views.screen || views.consent) return;
     if (app.paletteOpen || ui.confirm || ui.prefs || ui.addAccount || app.introId || app.quick || e.metaKey || e.ctrlKey || e.altKey) return;
     const el = e.target as HTMLElement;
     if (el.closest('input, textarea, select, [contenteditable], [role="menu"]')) return;
@@ -220,7 +227,8 @@
       <Rail />
       <section class="work">
         <div class="tabs" data-tauri-drag-region="deep">
-          <div class="tab on veiled">
+          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+          <div class="tab veiled" class:on={!views.screen} onclick={() => (views.screen = null)}>
             <Icon name="inbox" />
             <h1 title={app.title}>{app.title}</h1>
             {#if !app.loading && !app.listError}
@@ -240,10 +248,25 @@
               <button class="ib" onclick={() => app.go({ kind: 'folder', accountId: null, folderId: null })} aria-label="Cerrar la búsqueda y volver a la bandeja" title="Cerrar la búsqueda"><Icon name="x" size={14} /></button>
             {/if}
           </div>
-          <span class="tabnew" title="Las Views llegarán en una próxima versión"><Icon name="plus" size={14} /> Nueva View <small>Próximamente</small></span>
+          {#if views.screen}
+            {@const open = 'id' in views.screen && views.screen.id !== null ? views.get(views.screen.id) : undefined}
+            <div class="tab on veiled">
+              <Icon name="grid" />
+              <h1>{views.screen.kind === 'edit' ? (open ? `Editar ${open.manifest.name}` : 'Nueva View') : (open?.manifest.name ?? 'Views')}</h1>
+              <button class="ib" onclick={() => (views.screen = null)} aria-label="Cerrar y volver al correo" title="Volver al correo"><Icon name="x" size={14} /></button>
+            </div>
+          {:else}
+            <button class="tabnew" onclick={() => (views.screen = { kind: 'home' })} title="Mini-aplicaciones sobre tu correo"><Icon name="grid" size={14} /> Views</button>
+          {/if}
+          {#if !views.screen && app.openThread && views.panels.length && !views.dockOpen}
+            <button class="tabnew end" onclick={() => views.toggleDock(true)} title="Mostrar las Views de la conversación"><Icon name="grid" size={14} /> Mostrar el panel</button>
+          {/if}
         </div>
-        <div class="panel veiled">
-          <div class="split" bind:this={split} style:--lw={`${listWidth}px`}>
+        <div class="panel veiled" class:second={!!views.screen}>
+          {#if views.screen}
+            <Views />
+          {/if}
+          <div class="split" hidden={!!views.screen} bind:this={split} style:--lw={`${listWidth}px`}>
             <ThreadList />
             <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
             <div
@@ -266,7 +289,7 @@
           </div>
         </div>
       </section>
-      {#if ai.askOpen}<Ask />{:else if app.personOpen}<PersonPanel />{/if}
+      {#if ai.askOpen}<Ask />{:else if app.personOpen}<PersonPanel />{:else if !views.screen && app.openThread && views.panels.length && views.dockOpen}<ViewDock />{/if}
     </div>
   {/if}
 
@@ -279,6 +302,7 @@
 {#if ui.prefs}<Preferences />{/if}
 {#if ui.addAccount}<AddAccount />{/if}
 <Menu />
+<ViewConsent />
 <ConfirmDialog />
 <SyncIntro />
 {#if app.toast}
@@ -367,8 +391,24 @@
     opacity: 0.75;
     white-space: nowrap;
   }
-  .tabnew small {
-    font-size: 11.5px;
+  .tabnew.end {
+    margin-left: auto;
+  }
+  .tabnew:hover {
+    opacity: 1;
+  }
+  .tab:not(.on) {
+    cursor: pointer;
+    background-color: transparent;
+    font-weight: 400;
+    color: var(--ink2);
+  }
+  .tab:not(.on) .ib,
+  .tab:not(.on) .tcount {
+    display: none;
+  }
+  .split[hidden] {
+    display: none;
   }
   .panel {
     flex: 1;

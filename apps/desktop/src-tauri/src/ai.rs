@@ -29,7 +29,7 @@ use crate::AppState;
 use crate::commands::{CommandResult, text, with_store};
 
 /// Texto que va llegando, o un paso de una conversación con herramientas.
-const EVENT_AI: &str = "cuelebre://ai";
+pub(crate) const EVENT_AI: &str = "cuelebre://ai";
 /// El asistente quiere hacer algo y espera el sí del usuario.
 const EVENT_CONFIRM: &str = "cuelebre://ai-confirm";
 /// Hay hilos recién clasificados.
@@ -62,11 +62,15 @@ pub struct AiState {
     running: Mutex<HashMap<u32, Arc<Notify>>>,
     chats: Mutex<HashMap<u32, Chat>>,
     confirms: Mutex<HashMap<u64, oneshot::Sender<bool>>>,
-    next_confirm: Mutex<u64>,
+    pub(crate) next_confirm: Mutex<u64>,
     /// Cuentas que se están clasificando ahora mismo.
     sorting: Mutex<Vec<String>>,
     /// Cuentas que se están indexando para buscar por significado.
     pub indexing: Mutex<Vec<String>>,
+    /// Conversaciones con el constructor de Views, con lo que llevan gastado.
+    pub builds: Mutex<HashMap<u32, crate::views::Build>>,
+    /// Previsualizaciones que esperan el diagnóstico de la interfaz.
+    pub previews: Mutex<HashMap<u64, oneshot::Sender<String>>>,
 }
 
 fn keychain_id(endpoint: &str) -> String {
@@ -128,11 +132,11 @@ pub fn check_budget(state: &AppState, config: &AiConfig) -> CommandResult<()> {
 }
 
 /// Un modelo listo para usar, con lo necesario para apuntar su gasto.
-struct Service {
-    model: Box<dyn Model>,
-    endpoint: Endpoint,
-    name: String,
-    config: AiConfig,
+pub(crate) struct Service {
+    pub(crate) model: Box<dyn Model>,
+    pub(crate) endpoint: Endpoint,
+    pub(crate) name: String,
+    pub(crate) config: AiConfig,
 }
 
 impl Service {
@@ -145,7 +149,7 @@ impl Service {
     }
 }
 
-fn service(state: &AppState, purpose: Purpose) -> CommandResult<Service> {
+pub(crate) fn service(state: &AppState, purpose: Purpose) -> CommandResult<Service> {
     let config = config(state)?;
     let chosen: ModelRef = config
         .model_for(purpose)
@@ -165,7 +169,7 @@ fn service(state: &AppState, purpose: Purpose) -> CommandResult<Service> {
     })
 }
 
-fn record(state: &AppState, service: &Service, feature: &str, usage: Usage) {
+pub(crate) fn record(state: &AppState, service: &Service, feature: &str, usage: Usage) {
     let spent = Spent {
         input: usage.input,
         output: usage.output,
@@ -228,20 +232,20 @@ fn readings(
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Delta<'a> {
-    token: u32,
+pub(crate) struct Delta<'a> {
+    pub(crate) token: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
-    text: Option<&'a str>,
+    pub(crate) text: Option<&'a str>,
     /// Herramienta que empieza o acaba, en una conversación con el asistente.
     #[serde(skip_serializing_if = "Option::is_none")]
-    tool: Option<&'a str>,
+    pub(crate) tool: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    label: Option<String>,
+    pub(crate) label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    done: Option<bool>,
+    pub(crate) done: Option<bool>,
 }
 
-fn streamer(app: &AppHandle, token: u32) -> impl FnMut(&str) + Send + use<> {
+pub(crate) fn streamer(app: &AppHandle, token: u32) -> impl FnMut(&str) + Send + use<> {
     let app = app.clone();
     move |part: &str| {
         let _ = app.emit(
@@ -258,7 +262,7 @@ fn streamer(app: &AppHandle, token: u32) -> impl FnMut(&str) + Send + use<> {
 }
 
 /// Espera a un trabajo, salvo que se pida pararlo con su `token`.
-async fn cancellable<T>(
+pub(crate) async fn cancellable<T>(
     state: &AppState,
     token: u32,
     work: impl Future<Output = Result<T, String>>,
@@ -917,6 +921,26 @@ fn assistant_client(store: &Store, config: &AiConfig, accounts: &[String]) -> Cl
             denied_senders: config.excluded_senders.clone(),
         },
     )
+}
+
+/// El correo que la IA puede leer según las preferencias: solo las cuentas
+/// con permiso, sin las carpetas ni los remitentes apartados.
+pub(crate) fn ai_scope(store: &Store, config: &AiConfig) -> Scope {
+    let all: Vec<String> = store
+        .accounts()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|account| account.id)
+        .collect();
+    assistant_client(store, config, &all).scope
+}
+
+/// Lo que ha costado un uso, en millonésimas de dólar.
+pub(crate) fn cost_micros(service: &Service, usage: Usage) -> Option<u64> {
+    service
+        .config
+        .cost_micros(&service.endpoint, &service.name, usage)
+        .map(|micros| micros.max(0) as u64)
 }
 
 /// Dice con palabras lo que va a hacer una herramienta que cambia algo.

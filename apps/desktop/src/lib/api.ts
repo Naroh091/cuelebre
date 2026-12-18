@@ -152,6 +152,17 @@ export type AiEvent = { token: number; text?: string; tool?: string; label?: str
 /** El asistente quiere cambiar algo y espera permiso. */
 export type AiConfirm = { id: number; token: number; tool: string; summary: string; detail: string };
 export type AiAnswer = { text: string; cut: boolean };
+export type ViewPlacement = 'page' | 'panel';
+export type ViewPermission = 'bodies' | 'modify' | 'ai' | 'network';
+/** Lo que el usuario puede conceder: lo que se pide, más la IA de fuera del equipo. */
+export type ViewGrant = 'bodies' | 'modify' | 'ai' | 'ai-remote' | 'network';
+export type ViewManifest = { name: string; description: string; placement: ViewPlacement; permissions: ViewPermission[]; hosts: string[]; api: number };
+/** Una View instalada. `origin`: `own`, `template:<clave>` o `imported`. */
+export type View = { id: number; manifest: ViewManifest; origin: string; granted: ViewGrant[]; pinned: boolean; badge: string | null; createdAt: number; updatedAt: number; revision: number };
+export type ViewRevision = { id: number; at: number; note: string };
+/** El constructor ha escrito una versión: hay que pintarla y decir cómo ha ido. */
+export type ViewPreview = { token: number; id: number; manifest: ViewManifest; source: string; note: string };
+export type ViewBuilt = { text: string; cut: boolean; spent: number | null };
 /** Hasta dónde llega un agente; cada nivel incluye los anteriores. */
 export type AgentLevel = 'read' | 'drafts' | 'reversible' | 'send';
 /** Sobre qué correo puede actuar; nulo es «todo». */
@@ -248,6 +259,28 @@ export interface Backend {
   /** Comprueba que el modelo calcula vectores; devuelve su tamaño. */
   aiTestEmbeddings(endpoint: string, model: string): Promise<number>;
   onIndex(handler: (s: AiIndexStatus) => void): Promise<() => void>;
+  viewsList(): Promise<View[]>;
+  viewSource(id: number, revision: number | null): Promise<string>;
+  /** Instala una View propia o copiada de una plantilla. Empieza sin permisos. */
+  viewCreate(manifest: ViewManifest, source: string, template: string | null): Promise<View>;
+  viewUpdate(id: number, manifest: ViewManifest, source: string, note: string): Promise<View>;
+  viewGrant(id: number, grants: ViewGrant[]): Promise<View>;
+  viewPin(id: number, pinned: boolean): Promise<void>;
+  viewDelete(id: number): Promise<void>;
+  viewRevisions(id: number): Promise<ViewRevision[]>;
+  viewRestore(id: number, revision: number): Promise<View>;
+  /** Una llamada de una View a la API de datos, con sus permisos. */
+  viewCall(id: number, method: string, params: unknown): Promise<unknown>;
+  /** Guarda la View en la carpeta de descargas; devuelve el nombre del fichero. */
+  viewExport(id: number): Promise<string>;
+  /** Lo que trae un fichero de View, sin instalarla. */
+  viewInspect(content: string): Promise<{ manifest: ViewManifest; source: string }>;
+  viewImport(content: string): Promise<View>;
+  /** Pide algo al constructor. El texto llega con `onAi` y cada versión que escribe, con `onViewPreview`. */
+  viewBuild(chat: number, ask: string, current: string | null, limitMicros: number, token: number): Promise<ViewBuilt>;
+  viewBuildForget(chat: number): Promise<void>;
+  viewPreviewReport(id: number, report: string): Promise<void>;
+  onViewPreview(handler: (p: ViewPreview) => void): Promise<() => void>;
   agentsInfo(): Promise<AgentsInfo>;
   agentsList(): Promise<AgentClient[]>;
   /** Da de alta un agente. La clave solo se devuelve esta vez. */
@@ -352,6 +385,23 @@ async function tauriBackend(): Promise<Backend> {
     aiIndexNow: () => invoke<void>('ai_index_now'),
     aiTestEmbeddings: (endpoint, model) => invoke<number>('ai_test_embeddings', { endpoint, model }),
     onIndex: (handler) => listen<AiIndexStatus>('cuelebre://index', (e) => handler(e.payload)),
+    viewsList: () => invoke<View[]>('views_list'),
+    viewSource: (id, revision) => invoke<string>('view_source', { id, revision }),
+    viewCreate: (manifest, source, template) => invoke<View>('view_create', { manifest, source, template }),
+    viewUpdate: (id, manifest, source, note) => invoke<View>('view_update', { id, manifest, source, note }),
+    viewGrant: (id, grants) => invoke<View>('view_grant', { id, grants }),
+    viewPin: (id, pinned) => invoke<void>('view_pin', { id, pinned }),
+    viewDelete: (id) => invoke<void>('view_delete', { id }),
+    viewRevisions: (id) => invoke<ViewRevision[]>('view_revisions', { id }),
+    viewRestore: (id, revision) => invoke<View>('view_restore', { id, revision }),
+    viewCall: (id, method, params) => invoke<unknown>('view_call', { id, method, params }),
+    viewExport: (id) => invoke<string>('view_export', { id }),
+    viewInspect: (content) => invoke<{ manifest: ViewManifest; source: string }>('view_inspect', { content }),
+    viewImport: (content) => invoke<View>('view_import', { content }),
+    viewBuild: (chat, ask, current, limitMicros, token) => invoke<ViewBuilt>('view_build', { chat, ask, current, limitMicros, token }),
+    viewBuildForget: (chat) => invoke<void>('view_build_forget', { chat }),
+    viewPreviewReport: (id, report) => invoke<void>('view_preview_report', { id, report }),
+    onViewPreview: (handler) => listen<ViewPreview>('cuelebre://view-preview', (e) => handler(e.payload)),
     agentsInfo: () => invoke<AgentsInfo>('agents_info'),
     agentsList: () => invoke<AgentClient[]>('agents_list'),
     agentCreate: (name, level, scope) => invoke<{ client: AgentClient; token: string }>('agent_create', { name, level, scope }),

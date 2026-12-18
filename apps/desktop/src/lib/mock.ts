@@ -4,6 +4,7 @@
 // ?sinoauth=1 (como si faltaran los datos de la aplicación de Google), ?oauthfalla=1 (añadir cuenta falla),
 // ?enviofalla=1 (enviar rechaza), ?envioaviso=1 (enviar resuelve con un aviso), ?guardarfalla=1 (no se pueden guardar
 // borradores), ?adjuntarfalla=1 (no se pueden añadir ficheros), ?sinsubir=1 (los borradores no llegan al servidor).
+import { mockViews } from './mockviews';
 import { mockAgents } from './mockagents';
 import { mockAi } from './mockai';
 import type {
@@ -436,6 +437,7 @@ export function mockBackend(): Backend {
 
   const self: Backend = {
     ...mockAgents(() => {}),
+    ...mockViews(),
     ...mockAi({
       search: (accountId, query, limit) => self.searchThreads(accountId, query, limit),
       anyThread: (accountId, skip) => {

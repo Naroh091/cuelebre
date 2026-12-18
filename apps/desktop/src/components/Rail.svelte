@@ -1,5 +1,6 @@
 <script lang="ts">
   // Carril izquierdo: cuentas reales y sus carpetas, ordenadas por papel y con el contador de no leídos.
+  import { views } from '../lib/views.svelte';
   import { app } from '../lib/app.svelte';
   import { compose } from '../lib/compose.svelte';
   import type { Account } from '../lib/api';
@@ -31,10 +32,11 @@
   }
 
   const v = $derived(app.view);
-  const unified = $derived(v.kind === 'folder' && v.accountId === null);
+  const pinned = $derived(views.pages.filter((p) => p.pinned));
+  const unified = $derived(!views.screen && v.kind === 'folder' && v.accountId === null);
 
   function isCurrent(accountId: string, folderId: number, inbox: boolean) {
-    return v.kind === 'folder' && v.accountId === accountId && (v.folderId === folderId || (v.folderId === null && inbox));
+    return !views.screen && v.kind === 'folder' && v.accountId === accountId && (v.folderId === folderId || (v.folderId === null && inbox));
   }
 
   function inboxUnread(accountId: string) {
@@ -85,9 +87,21 @@
     <div class="folders">
       {#each settings.values.savedSearches as q (q)}
         <div class="saved">
-          <button class="nav" aria-current={app.view.kind === 'search' && app.view.query === q} onclick={() => app.go({ kind: 'search', query: q })} title={q}><Icon name="search" /><span>{q}</span></button>
+          <button class="nav" aria-current={!views.screen && app.view.kind === 'search' && app.view.query === q} onclick={() => app.go({ kind: 'search', query: q })} title={q}><Icon name="search" /><span>{q}</span></button>
           <button class="ib drop" onclick={() => settings.set('savedSearches', settings.values.savedSearches.filter((x) => x !== q))} aria-label={`Quitar la búsqueda guardada ${q}`} title="Quitar"><Icon name="x" size={12} /></button>
         </div>
+      {/each}
+    </div>
+  {/if}
+
+  {#if pinned.length}
+    <div class="acc"><h2 class="plain">Views</h2></div>
+    <div class="folders">
+      {#each pinned as v (v.id)}
+        <button class="nav" aria-current={views.screen?.kind === 'page' && views.screen.id === v.id} onclick={() => (views.screen = { kind: 'page', id: v.id })} title={v.manifest.description}>
+          <Icon name="grid" /><span>{v.manifest.name}</span>
+          {#if v.badge}<span class="n">{v.badge}</span>{/if}
+        </button>
       {/each}
     </div>
   {/if}

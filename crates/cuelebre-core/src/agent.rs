@@ -62,7 +62,7 @@ impl ToolError {
     }
 }
 
-type ToolResult<T> = Result<T, ToolError>;
+pub type ToolResult<T> = Result<T, ToolError>;
 
 /// Lo que hay que hacer cuando el usuario confirma una petición.
 #[derive(Debug, Clone, PartialEq, Eq)]

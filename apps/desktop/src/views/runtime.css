@@ -1,0 +1,120 @@
+/* Estilo de partida de toda View: los colores y la letra de Cuelebre, y lo básico ya vestido. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  color-scheme: light dark;
+}
+body {
+  margin: 0;
+  padding: 16px;
+  background: transparent;
+  color: var(--ink);
+  font: 13.5px/1.45 var(--ui, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0 0 8px;
+}
+h1 {
+  font-size: 20px;
+  font-weight: 650;
+}
+h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink2);
+}
+a {
+  color: var(--acc-text);
+}
+small,
+.muted {
+  color: var(--mut);
+  font-size: 12.5px;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button,
+.btn {
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--bg2);
+  font-weight: 550;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--bg3);
+}
+button.primary {
+  border-color: transparent;
+  background: var(--acc);
+  color: #fff;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 1px;
+}
+input,
+select,
+textarea {
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--bg2);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--mut);
+}
+th,
+td {
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid var(--line2);
+}
+.card {
+  padding: 12px 14px;
+  border-radius: var(--r2);
+  background: var(--bg2);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pill {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--bg3);
+  font-size: 12px;
+}
+.bad {
+  color: var(--bad);
+}

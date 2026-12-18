@@ -20,6 +20,7 @@ mod outbox;
 mod search;
 mod sync;
 mod system;
+mod views;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -186,6 +187,22 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            views::views_list,
+            views::view_source,
+            views::view_create,
+            views::view_update,
+            views::view_grant,
+            views::view_pin,
+            views::view_delete,
+            views::view_revisions,
+            views::view_restore,
+            views::view_call,
+            views::view_export,
+            views::view_inspect,
+            views::view_import,
+            views::view_build,
+            views::view_build_forget,
+            views::view_preview_report,
             host::agents_info,
             host::agents_list,
             host::agent_create,

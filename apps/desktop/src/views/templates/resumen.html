@@ -1,0 +1,59 @@
+<style>
+  .top { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .num { font-size: 26px; font-weight: 650; line-height: 1.1; }
+  .cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 22px; }
+  @media (max-width: 640px) { .cols { grid-template-columns: 1fr; } }
+  .item { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line2); border-radius: 0; background: none; padding: 8px 0; font-weight: 400; }
+  .item:hover { background: var(--bg3); }
+  .item b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar { display: grid; grid-template-columns: 9ch 1fr 4ch; align-items: center; gap: 8px; padding: 3px 0; font-size: 12.5px; }
+  .bar i { display: block; height: 8px; border-radius: 4px; background: var(--acc); min-width: 2px; }
+  .bar span:last-child { text-align: right; color: var(--mut); }
+</style>
+<h1>Resumen</h1>
+<p class="muted" id="when"></p>
+<div class="top" id="top"></div>
+<div class="cols">
+  <section><h2>Sin leer</h2><div id="unread"><p class="muted">Cargando…</p></div></section>
+  <section>
+    <h2>Quién te ha escrito esta semana</h2><div id="senders"></div>
+    <h2 style="margin-top:18px">Correo por día</h2><div id="days"></div>
+  </section>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const who = (from) => (from[0] || '').replace(/\s*<.+>/, '') || 'Alguien';
+
+  async function load() {
+    try {
+      const accounts = await cuelebre.accounts();
+      const week = Math.floor(Date.now() / 1000) - 7 * 86400;
+      $('when').textContent = new Date().toLocaleDateString('es', { weekday: 'long', day: 'numeric', month: 'long' });
+      const top = $('top'); top.replaceChildren();
+      const unread = $('unread'); unread.replaceChildren();
+      const senders = new Map(); const days = new Map(); let pending = 0;
+      for (const a of accounts) {
+        const folders = await cuelebre.folders({ account: a.account });
+        const inbox = folders.find((f) => f.role === 'inbox');
+        const card = el('div', 'card'); card.append(el('div', 'num', String(inbox ? inbox.unread : 0)), el('div', 'muted', 'sin leer en ' + a.email));
+        top.append(card); pending += inbox ? inbox.unread : 0;
+        for (const t of await cuelebre.search({ query: 'is:unread in:inbox', account: a.account, limit: 12 })) {
+          const b = el('button', 'item'); b.append(el('b', '', t.subject || '(sin asunto)'), el('span', 'muted', who(t.from) + ' · ' + t.date.slice(5)));
+          b.addEventListener('click', () => cuelebre.open.thread(t.thread)); unread.append(b);
+        }
+        for (const s of await cuelebre.counts({ account: a.account, by: 'sender', since: week, limit: 8 })) senders.set(s.key, { name: s.name || s.key, total: (senders.get(s.key)?.total || 0) + s.total });
+        for (const d of await cuelebre.counts({ account: a.account, by: 'day', since: week, limit: 7 })) days.set(d.key, (days.get(d.key) || 0) + d.total);
+      }
+      if (!unread.children.length) unread.append(el('p', 'muted', 'No tienes nada sin leer.'));
+      const bars = (box, list) => { box.replaceChildren(); const max = Math.max(1, ...list.map((x) => x[1])); for (const [label, n] of list) { const r = el('div', 'bar'); const i = el('i'); i.style.width = (100 * n / max) + '%'; const w = el('span'); w.append(i); const l = el('span', '', label); l.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap'; r.append(l, w, el('span', '', String(n))); box.append(r); } if (!list.length) box.append(el('p', 'muted', 'Nada todavía.')); };
+      bars($('senders'), [...senders.values()].sort((a, b) => b.total - a.total).slice(0, 8).map((s) => [s.name, s.total]));
+      bars($('days'), [...days.entries()].sort().reverse().map(([k, n]) => [new Date(k + 'T12:00').toLocaleDateString('es', { weekday: 'short', day: 'numeric' }), n]));
+      cuelebre.badge(pending || '');
+    } catch (error) {
+      $('unread').replaceChildren(el('p', 'bad', 'No se ha podido cargar: ' + error.message));
+    }
+  }
+  cuelebre.on('changed', load);
+  load();
+</script>
