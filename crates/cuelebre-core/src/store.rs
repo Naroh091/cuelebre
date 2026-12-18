@@ -324,6 +324,22 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX approval_pending ON approval (id) WHERE state = 'pending';
     ",
+    // 9: trozos de los mensajes con su vector, para buscar por significado.
+    // Van por `stable_id`: las copias de un mensaje en varias carpetas
+    // comparten trozos. Un vector vacío marca un mensaje que no se indexa.
+    "
+    CREATE TABLE passage (
+        id          INTEGER PRIMARY KEY,
+        account_id  TEXT NOT NULL REFERENCES account(id) ON DELETE CASCADE,
+        stable_id   TEXT NOT NULL,
+        seq         INTEGER NOT NULL,
+        model       TEXT NOT NULL,
+        text        TEXT NOT NULL,
+        vector      BLOB NOT NULL,
+        UNIQUE (account_id, stable_id, seq)
+    ) STRICT;
+    CREATE INDEX passage_by_model ON passage (account_id, model);
+    ",
 ];
 
 /// Migración tras la que hay que contar a las personas del correo ya guardado.
@@ -558,6 +574,9 @@ pub struct Found {
     pub subject: Option<String>,
     /// Trozo del cuerpo con las palabras buscadas marcadas.
     pub excerpt: Option<String>,
+    /// Si se ha encontrado por lo que dice y no solo por sus palabras, el
+    /// pasaje que más se parece a lo buscado.
+    pub meaning: Option<String>,
 }
 
 /// Fila resumida de un hilo, para la lista de conversaciones.
@@ -1630,9 +1649,22 @@ impl Store {
                 excerpt: excerpt
                     .filter(has_mark)
                     .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" ")),
+                meaning: None,
             });
         }
         Ok(found)
+    }
+
+    /// El resumen de un hilo por su identificador.
+    pub(crate) fn thread_summary(&self, thread_id: i64) -> Result<Option<ThreadSummary>> {
+        Ok(self
+            .conn
+            .query_row(
+                &format!("SELECT {THREAD_COLUMNS} FROM thread t WHERE t.id = ?1"),
+                [thread_id],
+                thread_from_row,
+            )
+            .optional()?)
     }
 
     /// Marca mensajes para conservarlos aunque la sincronización solo siga

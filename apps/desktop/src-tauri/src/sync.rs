@@ -341,6 +341,7 @@ async fn sync_once(
                 if added {
                     tell_arrivals(app, db_path, &account.id, last_known);
                     crate::ai::sort_arrivals(app, &account.id);
+                    crate::index::start(app, &account.id);
                 }
             }
             WatchEvent::Disconnected { error, .. } => {

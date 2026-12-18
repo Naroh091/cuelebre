@@ -65,6 +65,8 @@ pub struct AiState {
     next_confirm: Mutex<u64>,
     /// Cuentas que se están clasificando ahora mismo.
     sorting: Mutex<Vec<String>>,
+    /// Cuentas que se están indexando para buscar por significado.
+    pub indexing: Mutex<Vec<String>>,
 }
 
 fn keychain_id(endpoint: &str) -> String {
@@ -80,7 +82,7 @@ pub fn config_of(store: &Store) -> AiConfig {
         .unwrap_or_default()
 }
 
-fn config(state: &AppState) -> CommandResult<AiConfig> {
+pub fn config(state: &AppState) -> CommandResult<AiConfig> {
     with_store(state, |store| Ok(config_of(store)))
 }
 
@@ -89,7 +91,7 @@ fn save(state: &AppState, config: &AiConfig) -> CommandResult<()> {
     with_store(state, |store| store.set_setting(SETTING, &value))
 }
 
-fn secret(state: &AppState, endpoint: &Endpoint) -> CommandResult<Secret> {
+pub fn secret(state: &AppState, endpoint: &Endpoint) -> CommandResult<Secret> {
     if let Some(found) = state.ai.secrets.lock().map_err(text)?.get(&endpoint.id) {
         return Ok(found.clone());
     }
@@ -112,6 +114,17 @@ fn secret(state: &AppState, endpoint: &Endpoint) -> CommandResult<Secret> {
         .map_err(text)?
         .insert(endpoint.id.clone(), secret.clone());
     Ok(secret)
+}
+
+/// Falla si ya se ha gastado el tope del mes.
+pub fn check_budget(state: &AppState, config: &AiConfig) -> CommandResult<()> {
+    if let Some(limit) = config.monthly_limit {
+        let spent = with_store(state, |store| store.spent_this_month())?;
+        if spent as f64 >= limit * 1_000_000.0 {
+            return Err(AiError::Budget.to_string());
+        }
+    }
+    Ok(())
 }
 
 /// Un modelo listo para usar, con lo necesario para apuntar su gasto.
@@ -142,12 +155,7 @@ fn service(state: &AppState, purpose: Purpose) -> CommandResult<Service> {
         .endpoint(&chosen.endpoint)
         .cloned()
         .ok_or("El servicio de IA elegido ya no existe.")?;
-    if let Some(limit) = config.monthly_limit {
-        let spent = with_store(state, |store| store.spent_this_month())?;
-        if spent as f64 >= limit * 1_000_000.0 {
-            return Err(AiError::Budget.to_string());
-        }
-    }
+    check_budget(state, &config)?;
     let model = cuelebre_ai::connect(&endpoint, secret(state, &endpoint)?).map_err(text)?;
     Ok(Service {
         model,

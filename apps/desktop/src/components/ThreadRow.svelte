@@ -69,7 +69,7 @@
     </div>
     <div class="subj">{#if t.markedSubject}<Marked text={t.markedSubject} />{:else}{t.subject || '(sin asunto)'}{/if}</div>
     <div class="r3">
-      <span class="snip">{#if sorted && sorted.category !== 'informative'}<span class="kind" class:hot={sorted.category === 'needs_reply'} title={sorted.gist || undefined}>{CATEGORY[sorted.category]}</span>{/if}{#if t.excerpt}<Marked text={t.excerpt} />{:else}{t.snippet}{/if}</span>
+      <span class="snip">{#if sorted && sorted.category !== 'informative'}<span class="kind" class:hot={sorted.category === 'needs_reply'} title={sorted.gist || undefined}>{CATEGORY[sorted.category]}</span>{/if}{#if t.excerpt}<Marked text={t.excerpt} />{:else if t.meaning}<span class="kind why" title="No tiene las palabras que has escrito, pero habla de lo mismo">Por significado</span>{t.meaning}{:else}{t.snippet}{/if}</span>
       <span class="marks">
         {#if t.attachmentCount > 0}<span title="Con adjunto"><Icon name="clip" size={13} /></span>{/if}
         {#if showAccount && account}<i class="acc-dot" style:--dot={accountColor(app.accountIndex(t.accountId))} title={`Cuenta ${account.email}`}></i>{/if}
@@ -101,6 +101,10 @@
     color: var(--ink2);
     font-size: 11.5px;
     font-weight: 500;
+  }
+  .kind.why {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .kind.hot {
     background: var(--acc-soft);

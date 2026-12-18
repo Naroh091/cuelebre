@@ -1,5 +1,5 @@
 // IA con las claves del usuario: qué hay configurado, peticiones en marcha y lo que se sabe de cada conversación.
-import { api, errorText, type AiConfig, type AiConfirm, type AiEvent, type AiOptions, type AiTriage, type Backend } from './api';
+import { api, errorText, type AiConfig, type AiConfirm, type AiEvent, type AiIndexStatus, type AiOptions, type AiTriage, type Backend } from './api';
 
 export const CATEGORY: Record<AiTriage['category'], string> = {
   needs_reply: 'Pide respuesta',
@@ -31,6 +31,8 @@ class AiState {
   askOpen = $state(false);
   /** Lo que la IA ha dicho de cada conversación, por su número. */
   triage = $state<Record<number, AiTriage>>({});
+  /** Cuánto hay indexado de cada cuenta, para buscar por significado. */
+  index = $state<Record<string, AiIndexStatus>>({});
   /** Lo que el asistente quiere hacer y espera permiso. */
   confirms = $state<AiConfirm[]>([]);
   #token = 0;
@@ -57,8 +59,13 @@ class AiState {
       this.#api.onAi((e) => this.#listeners.get(e.token)?.(e)),
       this.#api.onAiConfirm((c) => (this.confirms = [...this.confirms, c])),
       this.#api.onTriage(() => this.onSorted?.()),
+      this.#api.onIndex((s) => (this.index = { ...this.index, [s.accountId]: s })),
     ]);
     await this.load();
+    void this.#api
+      .aiIndexStatus()
+      .then((all) => (this.index = Object.fromEntries(all.map((s) => [s.accountId, s]))))
+      .catch(() => {});
     return () => offs.forEach((off) => off());
   }
 
@@ -67,6 +74,17 @@ class AiState {
       this.config = await this.#api.aiConfig();
     } catch {
       this.config = null;
+    }
+  }
+
+  /** Pone al día el índice según lo configurado y vuelve a leer cómo va. */
+  async reindex() {
+    try {
+      await this.#api.aiIndexNow();
+      const all = await this.#api.aiIndexStatus();
+      this.index = Object.fromEntries(all.map((s) => [s.accountId, s]));
+    } catch {
+      this.index = {};
     }
   }
 

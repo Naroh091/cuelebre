@@ -6,6 +6,7 @@
   import { accountColor, folderIcon, folderName } from '../lib/format';
   import { ui } from '../lib/ui.svelte';
   import { KEYS } from '../lib/shortcuts';
+  import { settings } from '../lib/settings.svelte';
   import Icon from './Icon.svelte';
 
   // Buzones plegados, recordados por cuenta. Sin almacenamiento, el plegado dura lo que la sesión.
@@ -79,6 +80,18 @@
     </button>
   {/if}
 
+  {#if settings.values.savedSearches.length}
+    <div class="acc"><h2 class="plain">Búsquedas</h2></div>
+    <div class="folders">
+      {#each settings.values.savedSearches as q (q)}
+        <div class="saved">
+          <button class="nav" aria-current={app.view.kind === 'search' && app.view.query === q} onclick={() => app.go({ kind: 'search', query: q })} title={q}><Icon name="search" /><span>{q}</span></button>
+          <button class="ib drop" onclick={() => settings.set('savedSearches', settings.values.savedSearches.filter((x) => x !== q))} aria-label={`Quitar la búsqueda guardada ${q}`} title="Quitar"><Icon name="x" size={12} /></button>
+        </div>
+      {/each}
+    </div>
+  {/if}
+
   {#each app.accounts as a, i (a.id)}
     {@const closed = folded.includes(a.id)}
     <div class="acc" class:active={closed && isActiveAccount(a.id)}>
@@ -115,6 +128,28 @@
 </nav>
 
 <style>
+  h2.plain {
+    padding: 2px 8px;
+    font: 600 12.5px var(--ui);
+    color: var(--mut);
+  }
+  .saved {
+    display: flex;
+    align-items: center;
+  }
+  .saved .nav {
+    flex: 1;
+    min-width: 0;
+  }
+  .saved .drop {
+    width: 22px;
+    height: 22px;
+    opacity: 0;
+  }
+  .saved:hover .drop,
+  .saved .drop:focus-visible {
+    opacity: 1;
+  }
   .rail {
     width: var(--rail);
     flex: none;

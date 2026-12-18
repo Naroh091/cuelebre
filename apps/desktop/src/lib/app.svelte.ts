@@ -1,6 +1,7 @@
 // Estado de la aplicación: cuentas, carpetas, lista visible, hilo abierto y acciones.
 // La interfaz no guarda datos por su cuenta: pinta lo que devuelve el núcleo, aplica cada acción al momento
 // (optimista) y recarga cuando llega el aviso de sincronización.
+import { ai } from './ai.svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { api, errorText, type FoundEvent, type NewMailAccount, type Account, type Address, type Attachment, type Backend, type Folder, type FolderRole, type Message, type SavedDraft, type SyncStatus, type Thread } from './api';
 import { folderName, sortFolders } from './format';
@@ -326,6 +327,10 @@ class AppState {
         if (token !== this.#listToken) return;
         this.#sources = [];
         if (!keep) this.#askServers(v.query);
+        // Lo encontrado por significado tarda algo más: llega después y reordena la lista.
+        void this.searchMeaning(v.query, PAGE).then((better) => {
+          if (better && token === this.#listToken) this.threads = better;
+        });
       } else {
         const sources = this.#makeSources();
         const prev = keep ? this.#sources : [];
@@ -414,6 +419,28 @@ class AppState {
     const ids = this.#searched();
     const pages = await Promise.all(ids.map((id) => this.#api.searchThreads(id, query, limit)));
     return pages.flat().sort(byDate).slice(0, limit);
+  }
+
+  /**
+   * La misma búsqueda, sumando lo que se parece a lo buscado aunque no comparta palabras. Lo más pertinente primero.
+   * Nulo si ninguna de las cuentas en las que se busca está indexada, o si falla: entonces vale la búsqueda por palabras.
+   */
+  async searchMeaning(query: string, limit: number): Promise<Thread[] | null> {
+    const ids = this.#searched();
+    const indexed = ai.config?.embed ? ai.config.indexedAccounts : [];
+    if (!ids.some((id) => indexed.includes(id))) return null;
+    try {
+      const pages = await Promise.all(ids.map((id) => (indexed.includes(id) ? this.#api.searchHybrid(id, query, limit) : this.#api.searchThreads(id, query, limit))));
+      // Cada cuenta trae su orden: se alternan para no perderlo.
+      const out: Thread[] = [];
+      for (let i = 0; out.length < limit && pages.some((p) => i < p.length); i++) for (const p of pages) {
+          const t = p[i];
+          if (t) out.push(t);
+        }
+      return out.slice(0, limit);
+    } catch {
+      return null;
+    }
   }
 
   /** Otras conversaciones con una persona (para la ficha). */

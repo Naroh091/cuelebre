@@ -472,6 +472,52 @@ fn fts(field: Field, text: &str, exact: bool) -> String {
     }
 }
 
+/// La consulta sin lo que busca en el texto: solo sus filtros (`in:`, `is:`,
+/// fechas, `from:`…). `None` si no tiene ninguno.
+///
+/// Sirve para aplicar los mismos filtros a lo que se encuentra por
+/// significado. Un `OR` o una negación que mezclen texto y filtros se dejan
+/// fuera enteros: se filtra de menos, nunca de más.
+pub fn filters(expr: &Expr) -> Option<Expr> {
+    match expr {
+        Expr::And(parts) => joined(parts.iter().filter_map(filters).collect(), Expr::And),
+        Expr::Text {
+            field: Field::From | Field::To,
+            ..
+        } => Some(expr.clone()),
+        other if has_free_text(other) => None,
+        other => Some(other.clone()),
+    }
+}
+
+fn has_free_text(expr: &Expr) -> bool {
+    match expr {
+        Expr::And(parts) | Expr::Or(parts) => parts.iter().any(has_free_text),
+        Expr::Not(inner) => has_free_text(inner),
+        Expr::Text { field, .. } => matches!(field, Field::Any | Field::Subject),
+        _ => false,
+    }
+}
+
+/// Lo que la consulta busca en el texto, tal como se escribió, para
+/// compararlo por significado. Vacío si solo tiene filtros.
+pub fn free_text(expr: &Expr) -> String {
+    fn collect(expr: &Expr, out: &mut Vec<String>) {
+        match expr {
+            Expr::And(parts) | Expr::Or(parts) => parts.iter().for_each(|part| collect(part, out)),
+            Expr::Text {
+                field: Field::Any | Field::Subject,
+                text,
+                ..
+            } => out.push(text.clone()),
+            _ => {}
+        }
+    }
+    let mut words = Vec::new();
+    collect(expr, &mut words);
+    words.join(" ")
+}
+
 /// Condición SQL sobre `message m JOIN folder f`.
 #[derive(Debug, Default)]
 pub(crate) struct Sql {

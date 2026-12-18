@@ -122,6 +122,34 @@
     void change({ [which]: next.endpoint ? next : null });
   }
 
+  let embedTest = $state<{ ok: boolean; text: string } | 'busy' | null>(null);
+  async function setEmbed(endpointId: string, model: string) {
+    embedTest = null;
+    await change({ embed: endpointId ? { endpoint: endpointId, model } : null });
+    await ai.reindex();
+  }
+  async function testEmbed() {
+    const chosen = C?.embed;
+    if (!chosen) return;
+    embedTest = 'busy';
+    try {
+      const size = await (await api()).aiTestEmbeddings(chosen.endpoint, chosen.model);
+      embedTest = { ok: true, text: `Funciona: vectores de ${size} números.` };
+    } catch (e) {
+      embedTest = { ok: false, text: errorText(e) };
+    }
+  }
+  async function setIndexed(accountId: string, on: boolean) {
+    const now = C?.indexedAccounts ?? [];
+    await change({ indexedAccounts: on ? [...now, accountId] : now.filter((x) => x !== accountId) });
+    await ai.reindex();
+  }
+  /** Al cambiar las exclusiones, el índice las sigue. */
+  async function exclude(c: Parameters<typeof ai.save>[0]) {
+    await change(c);
+    if (C?.embed) await ai.reindex();
+  }
+
   const lines = (text: string) =>
     text
       .split('\n')
@@ -223,9 +251,48 @@
       </div>
     {/each}
     <label class="fld" for="ai-senders"><b>Remitentes que nunca se envían</b><small>Una dirección o un dominio por línea: tu banco, tu médica, tu abogado.</small></label>
-    <textarea id="ai-senders" rows="3" spellcheck="false" placeholder="banco.example&#10;medica@clinica.example" value={C.excludedSenders.join('\n')} onchange={(e) => change({ excludedSenders: lines(e.currentTarget.value) })}></textarea>
+    <textarea id="ai-senders" rows="3" spellcheck="false" placeholder="banco.example&#10;medica@clinica.example" value={C.excludedSenders.join('\n')} onchange={(e) => exclude({ excludedSenders: lines(e.currentTarget.value) })}></textarea>
     <label class="fld" for="ai-folders"><b>Carpetas que nunca se envían</b><small>Una por línea, con el nombre que tiene en el servidor. Valen también las que cuelgan de ella.</small></label>
-    <textarea id="ai-folders" rows="2" spellcheck="false" placeholder="Privado" value={C.excludedFolders.join('\n')} onchange={(e) => change({ excludedFolders: lines(e.currentTarget.value) })}></textarea>
+    <textarea id="ai-folders" rows="2" spellcheck="false" placeholder="Privado" value={C.excludedFolders.join('\n')} onchange={(e) => exclude({ excludedFolders: lines(e.currentTarget.value) })}></textarea>
+
+    <h4>Buscar por significado</h4>
+    <p class="lead">
+      Encuentra correos por lo que dicen aunque no tengan las palabras que escribes: «la factura del hosting» da con un «recibo del alojamiento». Hace falta un modelo que convierta texto en vectores; Claude no tiene, pero sí Ollama (en este
+      equipo, sin que nada salga de él) y la mayoría de servicios compatibles con OpenAI.
+    </p>
+    <div class="opt wide">
+      <span id="ai-embed"><b>Modelo de vectores</b><small>Por ejemplo <code>nomic-embed-text</code> o <code>bge-m3</code> en Ollama. Si lo cambias, hay que indexar de nuevo.</small></span>
+      <span class="pair">
+        <select aria-label="Servicio del modelo de vectores" value={C.embed?.endpoint ?? ''} onchange={(e) => setEmbed(e.currentTarget.value, C.embed?.model ?? '')}>
+          <option value="">Ninguno</option>
+          {#each C.endpoints.filter((e) => e.kind !== 'anthropic') as e (e.id)}<option value={e.id}>{e.name}</option>{/each}
+        </select>
+        <input type="text" aria-labelledby="ai-embed" value={C.embed?.model ?? ''} disabled={!C.embed} placeholder="Nombre del modelo" autocomplete="off" spellcheck="false" onchange={(e) => setEmbed(C.embed?.endpoint ?? '', e.currentTarget.value.trim())} />
+        <button class="btn sm" disabled={!C.embed?.model || embedTest === 'busy'} onclick={testEmbed}><Icon name={embedTest === 'busy' ? 'sync' : 'check'} size={13} spin={embedTest === 'busy'} /> Probar</button>
+      </span>
+      {#if embedTest && embedTest !== 'busy'}<small class:ok={embedTest.ok} class:bad={!embedTest.ok} role="status">{embedTest.text}</small>{/if}
+    </div>
+    {#if C.embed?.model}
+      {@const local = isLocal(endpoint(C.embed.endpoint))}
+      {#each app.accounts as a, i (a.id)}
+        {@const on = C.indexedAccounts.includes(a.id)}
+        {@const st = ai.index[a.id]}
+        <div class="opt">
+          <span id={`ai-idx-${i}`}>
+            <b><i class="acc-dot" style:--dot={accountColor(i)}></i> Indexar {a.email}</b>
+            <small>
+              {#if !on}{local ? 'El texto se queda en este equipo.' : `Para indexarla, el texto de todos sus mensajes se envía una vez a ${ai.endpointName(C.embed.endpoint)}, y después el de cada mensaje nuevo.`}
+              {:else if st?.error}<span class="bad">Se ha parado: {st.error}</span>
+              {:else if st}{count(st.done)} de {count(st.total)} mensajes{st.running ? ', indexando…' : st.done >= st.total ? ', al día.' : '.'}
+              {:else}Preparando…{/if}
+            </small>
+            {#if on && st && st.total > 0}<progress max={st.total} value={st.done} aria-label={`Indexado de ${a.email}`}></progress>{/if}
+          </span>
+          <button class="sw" role="switch" aria-checked={on} aria-labelledby={`ai-idx-${i}`} onclick={() => setIndexed(a.id, !on)}><i></i></button>
+        </div>
+      {/each}
+      <p class="about">Los remitentes y carpetas que has excluido arriba tampoco se indexan. Al apagar una cuenta se borran sus vectores.</p>
+    {/if}
 
     <h4>Correo que llega</h4>
     <div class="opt">
@@ -392,6 +459,19 @@
   }
   .sw:disabled {
     opacity: 0.45;
+  }
+  progress {
+    display: block;
+    width: 220px;
+    height: 4px;
+    margin-top: 6px;
+    accent-color: var(--acc);
+  }
+  code {
+    font-size: 12px;
+  }
+  .opt.wide > small {
+    flex-basis: 100%;
   }
   table {
     width: 100%;

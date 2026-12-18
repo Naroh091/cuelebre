@@ -110,8 +110,7 @@ pub fn catalogue() -> Vec<Tool> {
             name: "search",
             description: "Busca conversaciones. Admite palabras, \"frases exactas\", OR, -excluir y filtros: \
                 from:, to:, subject:, in:carpeta, is:unread, is:flagged, has:attachment, before:AAAA-MM-DD, \
-                after:AAAA-MM-DD. Si hay búsqueda por significado, también encuentra lo que dice lo mismo con \
-                otras palabras. Devuelve hilos con un extracto; para leerlos usa read_thread.",
+                after:AAAA-MM-DD. Devuelve hilos con un extracto; para leerlos usa read_thread.",
             schema: object(
                 json!({
                     "query": {"type": "string"},

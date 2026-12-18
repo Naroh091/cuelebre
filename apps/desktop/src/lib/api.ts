@@ -40,6 +40,8 @@ export type Thread = {
   /** En una búsqueda: el asunto y un trozo del texto con lo encontrado entre los caracteres 2 y 3. */
   markedSubject?: string;
   excerpt?: string;
+  /** Encontrada por lo que dice y no solo por sus palabras: el pasaje que más se parece a lo buscado. */
+  meaning?: string;
 };
 /**
  * `index` identifica la parte dentro del mensaje; `inline`, si la enseña el propio texto, que la llama `cid:` más `contentId`;
@@ -150,6 +152,8 @@ export type AiEvent = { token: number; text?: string; tool?: string; label?: str
 /** El asistente quiere cambiar algo y espera permiso. */
 export type AiConfirm = { id: number; token: number; tool: string; summary: string; detail: string };
 export type AiAnswer = { text: string; cut: boolean };
+/** Cuánto de una cuenta está indexado para buscar por significado. */
+export type AiIndexStatus = { accountId: string; done: number; total: number; running: boolean; error: string | null };
 
 /** Lo que ofrece un backend, sea el real o el de mentira. */
 export interface Backend {
@@ -227,6 +231,14 @@ export interface Backend {
   setUnread(count: number): Promise<void>;
   systemState(): Promise<SystemState>;
   changeSystem(change: SystemChange): Promise<void>;
+  /** Como `searchThreads` y, si la cuenta está indexada, también por significado: lo más pertinente primero. */
+  searchHybrid(accountId: string, query: string, limit: number): Promise<Thread[]>;
+  aiIndexStatus(): Promise<AiIndexStatus[]>;
+  /** Pone al día el índice según lo configurado: indexa lo que falte y borra lo de las cuentas que ya no se indexan. */
+  aiIndexNow(): Promise<void>;
+  /** Comprueba que el modelo calcula vectores; devuelve su tamaño. */
+  aiTestEmbeddings(endpoint: string, model: string): Promise<number>;
+  onIndex(handler: (s: AiIndexStatus) => void): Promise<() => void>;
   aiConfig(): Promise<AiConfig>;
   aiSaveOptions(options: AiOptions): Promise<void>;
   /** Guarda el servicio y deja su clave en el llavero del sistema. Devuelve su identificador. */
@@ -316,6 +328,11 @@ async function tauriBackend(): Promise<Backend> {
     systemState: () => invoke<SystemState>('system_state'),
     changeSystem: (change) => invoke<void>('change_system', { change }),
     onSent: (handler) => listen<SentEvent>('cuelebre://sent', (e) => handler(e.payload)),
+    searchHybrid: (accountId, query, limit) => invoke<Thread[]>('search_hybrid', { accountId, query, limit }),
+    aiIndexStatus: () => invoke<AiIndexStatus[]>('ai_index_status'),
+    aiIndexNow: () => invoke<void>('ai_index_now'),
+    aiTestEmbeddings: (endpoint, model) => invoke<number>('ai_test_embeddings', { endpoint, model }),
+    onIndex: (handler) => listen<AiIndexStatus>('cuelebre://index', (e) => handler(e.payload)),
     aiConfig: () => invoke<AiConfig>('ai_config'),
     aiSaveOptions: (options) => invoke<void>('ai_save_options', { options }),
     aiSaveEndpoint: (input) => invoke<string>('ai_save_endpoint', { input }),

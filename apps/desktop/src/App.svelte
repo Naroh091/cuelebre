@@ -5,6 +5,7 @@
   import { compose } from './lib/compose.svelte';
   import { look } from './lib/look.svelte';
   import { UNDO_KEY, commandFor, fromMenu, isUndo, runCommand } from './lib/shortcuts';
+  import { settings } from './lib/settings.svelte';
   import { ui } from './lib/ui.svelte';
   import AppearancePanel from './components/AppearancePanel.svelte';
   import Ask from './components/Ask.svelte';
@@ -222,6 +223,15 @@
               <span class="tcount" title={`${n} ${n === 1 ? 'conversación cargada' : 'conversaciones cargadas'}`}>{n}{app.hasMore ? '+' : ''}</span>
             {/if}
             {#if app.view.kind === 'search'}
+              {@const q = app.view.query}
+              {@const kept = settings.values.savedSearches.includes(q)}
+              <button
+                class="ib"
+                aria-pressed={kept}
+                onclick={() => settings.set('savedSearches', kept ? settings.values.savedSearches.filter((x) => x !== q) : [...settings.values.savedSearches, q].slice(-12))}
+                aria-label={kept ? 'Quitar de las búsquedas guardadas' : 'Guardar esta búsqueda en la barra lateral'}
+                title={kept ? 'Quitar de las búsquedas guardadas' : 'Guardar esta búsqueda'}><Icon name="star" size={14} filled={kept} /></button
+              >
               <button class="ib" onclick={() => app.go({ kind: 'folder', accountId: null, folderId: null })} aria-label="Cerrar la búsqueda y volver a la bandeja" title="Cerrar la búsqueda"><Icon name="x" size={14} /></button>
             {/if}
           </div>

@@ -90,6 +90,9 @@ pub struct ThreadView {
     marked_subject: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     excerpt: Option<String>,
+    /// Si se ha encontrado por lo que dice, el pasaje que más se parece.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    meaning: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -182,6 +185,7 @@ fn thread_views(
                 attachment_count: thread.attachment_count,
                 marked_subject: None,
                 excerpt: None,
+                meaning: None,
             })
         })
         .collect()
@@ -286,17 +290,27 @@ pub fn search_threads(
 ) -> CommandResult<Vec<ThreadView>> {
     with_store(&state, |store| {
         let found = store.search_threads(&account_id, &query, limit.min(200))?;
-        let (threads, marks): (Vec<_>, Vec<_>) = found
-            .into_iter()
-            .map(|found| (found.thread, (found.subject, found.excerpt)))
-            .unzip();
-        let mut views = thread_views(store, &account_id, threads)?;
-        for (view, (subject, excerpt)) in views.iter_mut().zip(marks) {
-            view.marked_subject = subject;
-            view.excerpt = excerpt;
-        }
-        Ok(views)
+        found_views(store, &account_id, found)
     })
+}
+
+/// Lo encontrado en una búsqueda, listo para la lista de conversaciones.
+pub fn found_views(
+    store: &Store,
+    account_id: &str,
+    found: Vec<cuelebre_core::store::Found>,
+) -> Result<Vec<ThreadView>, cuelebre_core::StoreError> {
+    let (threads, marks): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        .map(|found| (found.thread, (found.subject, found.excerpt, found.meaning)))
+        .unzip();
+    let mut views = thread_views(store, account_id, threads)?;
+    for (view, (subject, excerpt, meaning)) in views.iter_mut().zip(marks) {
+        view.marked_subject = subject;
+        view.excerpt = excerpt;
+        view.meaning = meaning;
+    }
+    Ok(views)
 }
 
 #[tauri::command(async)]

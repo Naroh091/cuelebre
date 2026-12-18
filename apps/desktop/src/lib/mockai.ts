@@ -1,13 +1,13 @@
 // IA de mentira para desarrollar y probar en el navegador. Responde con textos fijos, despacio, como si los escribiera un modelo.
 // Parámetros de la dirección: `sinia` (nada configurado), `iafalla` (el servicio rechaza la clave), `ialenta` (tarda mucho), `iatope` (tope de gasto alcanzado).
-import type { AiConfig, AiConfirm, AiEvent, AiSummary, AiTriage, Backend } from './api';
+import type { AiConfig, AiConfirm, AiEvent, AiIndexStatus, AiSummary, AiTriage, Backend, Thread } from './api';
 
 type Ai = Pick<
   Backend,
   | 'aiConfig' | 'aiSaveOptions' | 'aiSaveEndpoint' | 'aiRemoveEndpoint' | 'aiTestEndpoint' | 'aiUsage' | 'aiCancel' | 'aiSummary' | 'aiSummarize' | 'aiDigest'
-  | 'aiDraft' | 'aiRewrite' | 'aiQuickReplies' | 'aiTriage' | 'aiTriageNow' | 'aiAsk' | 'aiForgetChat' | 'aiConfirm' | 'onAi' | 'onAiConfirm' | 'onTriage'
+  | 'searchHybrid' | 'aiIndexStatus' | 'aiIndexNow' | 'aiTestEmbeddings' | 'onIndex' | 'aiDraft' | 'aiRewrite' | 'aiQuickReplies' | 'aiTriage' | 'aiTriageNow' | 'aiAsk' | 'aiForgetChat' | 'aiConfirm' | 'onAi' | 'onAiConfirm' | 'onTriage'
 >;
-type World = { params: URLSearchParams; accountIds: () => string[]; subjectOf: (threadId: number) => string | null; firstThreads: () => { id: number; subject: string }[] };
+type World = { params: URLSearchParams; accountIds: () => string[]; subjectOf: (threadId: number) => string | null; firstThreads: () => { id: number; subject: string }[]; search: (accountId: string, query: string, limit: number) => Promise<Thread[]>; anyThread: (accountId: string, skip: number[]) => Thread | null };
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -54,7 +54,51 @@ export function mockAi(w: World): Ai {
   }
   const allowed = (accountId: string) => config.accounts.includes(accountId);
 
+  const indexHandlers = new Set<(s: AiIndexStatus) => void>();
+  const indexed = new Map<string, number>();
+  const TOTAL = 240;
+  const indexStatus = (accountId: string): AiIndexStatus => ({ accountId, done: indexed.get(accountId) ?? 0, total: TOTAL, running: (indexed.get(accountId) ?? 0) < TOTAL, error: null });
+  /** Hace como que indexa: avanza a saltos hasta acabar. */
+  function grow(accountId: string) {
+    if (indexed.has(accountId)) return;
+    indexed.set(accountId, 0);
+    const tick = () => {
+      if (!config.indexedAccounts.includes(accountId)) return void indexed.delete(accountId);
+      indexed.set(accountId, Math.min(TOTAL, (indexed.get(accountId) ?? 0) + 60));
+      for (const h of indexHandlers) h(indexStatus(accountId));
+      if ((indexed.get(accountId) ?? 0) < TOTAL) setTimeout(tick, 400);
+    };
+    setTimeout(tick, 400);
+  }
+  if (params.has('indexado')) {
+    config.embed = { endpoint: 'ia1', model: 'vectores-pequeño' };
+    config.indexedAccounts = w.accountIds().slice(0, 1);
+    for (const id of config.indexedAccounts) indexed.set(id, TOTAL);
+  }
+
   return {
+    async searchHybrid(accountId, query, limit) {
+      const found = await w.search(accountId, query, limit);
+      await wait(350);
+      // Además de lo que tiene las palabras, algo que «habla de lo mismo».
+      const extra = /\w+:/.test(query) ? null : w.anyThread(accountId, found.map((t) => t.id));
+      return extra ? [...found, { ...extra, meaning: 'Te adjunto el recibo del alojamiento del dominio; el importe es el mismo que el año pasado.' }].slice(0, limit) : found;
+    },
+    async aiIndexStatus() {
+      return config.embed ? config.indexedAccounts.map(indexStatus) : [];
+    },
+    async aiIndexNow() {
+      if (config.embed) for (const id of config.indexedAccounts) grow(id);
+    },
+    async aiTestEmbeddings(_endpoint, model) {
+      await wait(400);
+      if (params.has('iafalla') || !model) throw 'El servicio no conoce ese modelo.';
+      return 768;
+    },
+    async onIndex(handler) {
+      indexHandlers.add(handler);
+      return () => indexHandlers.delete(handler);
+    },
     async aiConfig() {
       return structuredClone(config);
     },

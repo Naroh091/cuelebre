@@ -16,12 +16,16 @@ export type Settings = {
   background: boolean;
   /** Dar por leída una conversación al abrirla. */
   markRead: boolean;
+  /** Lo último que se ha buscado, lo más reciente primero. */
+  recentSearches: string[];
+  /** Búsquedas guardadas, que salen en la barra lateral. */
+  savedSearches: string[];
 };
 
 // Los de serie que lee el núcleo están también en src-tauri (notify.rs y system.rs).
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
-const DEFAULTS: Settings = { undoSend: 10, signReplies: true, remoteImages: false, notifications: true, notificationSound: true, notificationContent: true, background: mac, markRead: true };
+const DEFAULTS: Settings = { undoSend: 10, signReplies: true, remoteImages: false, notifications: true, notificationSound: true, notificationContent: true, background: mac, markRead: true, recentSearches: [], savedSearches: [] };
 export const UNDO_SEND = [0, 5, 10, 20, 30];
 
 class SettingsState {
@@ -31,7 +35,7 @@ class SettingsState {
     const saved = await (await api()).listSettings();
     const next: Record<string, unknown> = { ...DEFAULTS };
     // Solo entra lo que se conoce y es del tipo que toca.
-    for (const [key, value] of Object.entries(saved)) if (key in DEFAULTS && typeof value === typeof next[key]) next[key] = value;
+    for (const [key, value] of Object.entries(saved)) if (key in DEFAULTS && typeof value === typeof next[key] && Array.isArray(value) === Array.isArray(next[key])) next[key] = Array.isArray(value) ? value.filter((x) => typeof x === 'string') : value;
     this.values = next as Settings;
   }
 

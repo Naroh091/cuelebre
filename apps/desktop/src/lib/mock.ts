@@ -433,8 +433,13 @@ export function mockBackend(): Backend {
     }, 700);
   }
 
-  return {
+  const self: Backend = {
     ...mockAi({
+      search: (accountId, query, limit) => self.searchThreads(accountId, query, limit),
+      anyThread: (accountId, skip) => {
+        const id = msgs.find((m) => m.accountId === accountId && roleOf(m.folderId) === 'inbox' && !skip.includes(m.threadId))?.threadId;
+        return id === undefined ? null : threadOf(id);
+      },
       params,
       accountIds: () => accounts.map((a) => a.id),
       subjectOf: (threadId) => threadOf(threadId)?.subject ?? null,
@@ -803,6 +808,7 @@ export function mockBackend(): Backend {
       return () => sentHandlers.delete(handler);
     },
   };
+  return self;
 
   function deliver(draftId: number) {
       const draft = drafts.get(draftId);
