@@ -1,9 +1,17 @@
 // Documento aislado para pintar el HTML de un correo. El contenido de un correo NO es fiable:
-// solo se muestra dentro de un <iframe sandbox> sin scripts ni mismo origen, y con una política de
-// seguridad de contenido en el propio documento que corta toda petición de red.
+// solo se muestra dentro de un <iframe sandbox> sin scripts, y con una política de seguridad de
+// contenido en el propio documento que corta toda petición de red.
 
 /** Permisos del iframe: ninguno salvo abrir enlaces fuera (en pestaña o navegador aparte). Sin scripts, sin mismo origen, sin formularios. */
 export const MAIL_SANDBOX = 'allow-popups allow-popups-to-escape-sandbox';
+
+/**
+ * Permisos del iframe en el panel de lectura. Añade el mismo origen, y solo eso: sigue sin scripts ni
+ * formularios, así que el correo no puede ejecutar nada. Sirve para que la aplicación mida el documento y
+ * el mensaje ocupe justo lo que mide. Decisión del usuario; lo que se cede es una capa: si un fallo dejase
+ * correr un script ahí dentro, tendría el origen de la aplicación.
+ */
+export const READER_SANDBOX = `allow-same-origin ${MAIL_SANDBOX}`;
 
 function csp(allowRemoteImages: boolean): string {
   return [
@@ -28,7 +36,7 @@ export function hasRemoteContent(html: string): boolean {
   return /<(img|input|video|audio|source|link)\b[^>]*\b(src|srcset|href|poster)\s*=\s*["']?\s*(https?:)?\/\//i.test(html) || /url\(\s*["']?\s*(https?:)?\/\//i.test(html) || /\bbackground\s*=\s*["']?\s*https?:/i.test(html);
 }
 
-/** Altura aproximada del contenido. Sin scripts ni mismo origen no se puede medir el documento desde fuera. */
+/** Altura aproximada del contenido, para antes de poder medirlo y para los marcos que no se pueden medir. */
 export function estimateHeight(html: string, width: number): number {
   const text = html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   const blocks = (html.match(/<(p|div|tr|li|h[1-6]|br|table)\b/gi) ?? []).length;

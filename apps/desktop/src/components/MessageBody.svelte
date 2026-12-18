@@ -6,7 +6,7 @@
   import { linkify } from '../lib/format';
   import { hasOwnImages, inlineMessageImages } from '../lib/images';
   import { settings } from '../lib/settings.svelte';
-  import { MAIL_SANDBOX, estimateHeight, hasRemoteContent, mailDocument } from '../lib/mailhtml';
+  import { READER_SANDBOX, estimateHeight, hasRemoteContent, mailDocument } from '../lib/mailhtml';
   import Icon from './Icon.svelte';
 
   let { message: m }: { message: Message } = $props();
@@ -30,9 +30,35 @@
   const shown = $derived(full?.from === m.html ? full?.html : m.html);
   const doc = $derived(m.html === null ? null : mailDocument(shown ?? m.html, allowed));
   const estimate = $derived(m.html === null ? 0 : estimateHeight(m.html, width));
-  // El mensaje ocupa lo que mide y quien se desplaza es el panel de lectura, no el marco. La altura es una
-  // estimación (ver estimateHeight): si se queda corta, el marco aún deja llegar al final.
-  const height = $derived(Math.max(140, estimate));
+  // El mensaje ocupa lo que mide y quien se desplaza es el panel de lectura, no el marco. Hasta que se
+  // puede medir vale una estimación; si la medida falla, el marco aún deja llegar al final.
+  let measured = $state<{ of: string; height: number } | null>(null);
+  const height = $derived(measured && measured.of === doc ? measured.height : Math.max(140, estimate));
+
+  /** Sigue la altura real del documento: al cargar, y cuando cambia (imágenes que llegan, otro ancho). */
+  function fit(frame: HTMLIFrameElement) {
+    let watch: ResizeObserver | null = null;
+    const measure = () => {
+      const body = frame.contentDocument?.body;
+      const of = frame.srcdoc;
+      if (!body || !of) return;
+      const next = Math.ceil(Math.max(body.getBoundingClientRect().height, body.scrollHeight));
+      if (next > 0 && (measured?.of !== of || Math.abs(measured.height - next) > 1)) measured = { of, height: next };
+    };
+    const onLoad = () => {
+      watch?.disconnect();
+      const body = frame.contentDocument?.body;
+      if (!body) return;
+      watch = new ResizeObserver(measure);
+      watch.observe(body);
+      measure();
+    };
+    frame.addEventListener('load', onLoad);
+    return () => {
+      frame.removeEventListener('load', onLoad);
+      watch?.disconnect();
+    };
+  }
   const parts = $derived(m.html === null ? linkify(m.text ?? '') : []);
 </script>
 
@@ -46,7 +72,7 @@
   {/if}
   <div class="frame" bind:clientWidth={width}>
     {#key allowed}
-      <iframe title={`Contenido del mensaje: ${m.subject || 'sin asunto'}`} sandbox={MAIL_SANDBOX} srcdoc={doc} referrerpolicy="no-referrer" loading="lazy" style:height={`${height}px`}></iframe>
+      <iframe title={`Contenido del mensaje: ${m.subject || 'sin asunto'}`} sandbox={READER_SANDBOX} srcdoc={doc} referrerpolicy="no-referrer" style:height={`${height}px`} {@attach fit}></iframe>
     {/key}
   </div>
 {:else if parts.length}
