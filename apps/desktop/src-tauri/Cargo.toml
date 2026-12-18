@@ -22,6 +22,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 cuelebre-ai = { path = "../../../crates/cuelebre-ai" }
 cuelebre-core = { path = "../../../crates/cuelebre-core" }
+cuelebre-host = { path = "../../../crates/cuelebre-host" }
 cuelebre-sync = { path = "../../../crates/cuelebre-sync" }
 notify-rust = { version = "4.19.0", features = ["preview-macos-un"] }
 serde = { version = "1", features = ["derive"] }

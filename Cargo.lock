@@ -512,7 +512,9 @@ name = "cuelebre-cli"
 version = "0.0.1"
 dependencies = [
  "cuelebre-core",
+ "cuelebre-host",
  "cuelebre-sync",
+ "serde_json",
  "tokio",
 ]
 
@@ -530,10 +532,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "cuelebre-host"
+version = "0.0.1"
+dependencies = [
+ "cuelebre-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "cuelebre-mcp"
 version = "0.0.1"
 dependencies = [
  "cuelebre-core",
+ "cuelebre-host",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -2273,6 +2289,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

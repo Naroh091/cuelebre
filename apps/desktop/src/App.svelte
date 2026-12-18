@@ -1,6 +1,8 @@
 <script lang="ts">
   // Armazón de la app: cabecera con escena, carril, espacio de trabajo (lista y lectura), panel derecho y barra de estado.
+  import { agents } from './lib/agents.svelte';
   import { ai } from './lib/ai.svelte';
+  import Approvals from './components/Approvals.svelte';
   import { app } from './lib/app.svelte';
   import { compose } from './lib/compose.svelte';
   import { look } from './lib/look.svelte';
@@ -48,12 +50,15 @@
     const stopSends = compose.listen();
     let stopAi = () => {};
     void ai.start().then((stop) => (gone ? stop() : (stopAi = stop)));
+    let stopAgents = () => {};
+    void agents.start().then((stop) => (gone ? stop() : (stopAgents = stop)));
     void app.start().then((stop) => (gone ? stop() : (stopApp = stop)));
     return () => {
       gone = true;
       stopLook();
       stopSends();
       stopAi();
+      stopAgents();
       stopApp();
     };
   });
@@ -266,6 +271,7 @@
   {/if}
 
   <StatusBar />
+  <Approvals />
 </div>
 
 {#if look.panelOpen}<AppearancePanel />{/if}

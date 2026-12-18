@@ -7,6 +7,7 @@
   import { UNDO_SEND, settings, type Settings } from '../lib/settings.svelte';
   import { KEYS, SHORTCUTS } from '../lib/shortcuts';
   import { ui } from '../lib/ui.svelte';
+  import AgentPrefs from './AgentPrefs.svelte';
   import AiPrefs from './AiPrefs.svelte';
   import Icon from './Icon.svelte';
   import RichText from './RichText.svelte';
@@ -16,6 +17,7 @@
     ['write', 'Redacción', 'draft'],
     ['accounts', 'Cuentas', 'user'],
     ['ai', 'IA', 'spark'],
+    ['agents', 'Agentes', 'plug'],
     ['privacy', 'Privacidad', 'shield'],
     ['keys', 'Atajos', 'keyboard'],
   ] as const;
@@ -162,6 +164,8 @@
         </div>
       {:else if ui.prefs === 'ai'}
         <AiPrefs />
+      {:else if ui.prefs === 'agents'}
+        <AgentPrefs />
       {:else if ui.prefs === 'privacy'}
         <h3>Privacidad</h3>
         {@render toggle('remoteImages', 'Cargar siempre las imágenes de internet', 'Al cargarlas, quien envía el mensaje puede saber que lo has abierto, cuándo y desde dónde.')}

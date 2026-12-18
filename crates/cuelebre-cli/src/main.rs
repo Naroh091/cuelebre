@@ -2,9 +2,14 @@
 
 //! Línea de órdenes de Cuelebre.
 //!
-//! De momento es una herramienta de desarrollo para probar el núcleo: abre la
-//! base de datos directamente. La CLI definitiva (COE-45) hablará con el
-//! anfitrión por su socket, como describe el ADR 0002.
+//! Tiene dos clases de órdenes. Las de uso diario (leer, buscar, borradores,
+//! ordenar) hablan con el anfitrión por su socket, como describe el ADR 0002,
+//! y están en `remote`. Las de puesta en marcha (dar de alta una cuenta,
+//! sincronizar a mano, hacer de anfitrión) abren la base de datos que se les
+//! indica.
+
+mod daemon;
+mod remote;
 
 use std::process::ExitCode;
 
@@ -19,18 +24,39 @@ use cuelebre_sync::oauth::OAuthClient;
 use cuelebre_sync::sync::{AccountReport, SyncError, SyncOptions, WatchEvent};
 
 const USAGE: &str = "\
-Uso:
+Uso, con Cuelebre abierto o con `cuelebre daemon` en marcha:
+  cuelebre accounts
+  cuelebre folders <cuenta>
+  cuelebre threads <cuenta> [--folder N] [--limit N] [--offset N]
+  cuelebre search <consulta...> [--account <cuenta>] [--limit N]
+  cuelebre read <hilo> [--full]
+  cuelebre attachment <mensaje> <posición>
+  cuelebre draft <cuenta> --to <dirección> [--cc <dirección>] [--subject <asunto>]
+                 [--reply-to <mensaje>] [--text <texto>]     (sin --text, el texto se lee de la entrada)
+  cuelebre send <borrador>
+  cuelebre archive <hilo>
+  cuelebre move <hilo> <carpeta>
+  cuelebre mark <hilo> read|unread|flagged|unflagged
+  cuelebre trash <hilo>
+  cuelebre tools
+  cuelebre call <herramienta> ['<argumentos en JSON>']
+
+  Todas admiten --json. La clave se crea en Preferencias › Agentes y va en la
+  variable CUELEBRE_TOKEN; decide qué se puede hacer y sobre qué cuentas.
+  Enviar y borrar no se hacen hasta que lo confirmas en la aplicación.
+
+Puesta en marcha, sobre una base de datos:
+  cuelebre daemon <base.db>
   cuelebre login gmail <base.db> [correo]
   cuelebre login password <base.db> <correo> <imap> <puerto> <smtp> <puerto>
-  cuelebre accounts <base.db>
+  cuelebre login list <base.db>
   cuelebre logout <base.db> <cuenta>
   cuelebre sync <base.db> <cuenta> [--max N | --all]
   cuelebre watch <base.db> <cuenta> [--max N | --all]
-  cuelebre search <base.db> <cuenta> <consulta...>
-  cuelebre threads <base.db> <cuenta> [cuántos]
   cuelebre --version
 
-Cuentas guardadas:
+  `daemon` atiende a los agentes y sincroniza las cuentas guardadas cuando la
+  aplicación está cerrada.
   `login gmail` abre el navegador para iniciar sesión con Google. Necesita los
   datos de una aplicación OAuth de escritorio en las variables de entorno
   CUELEBRE_GOOGLE_CLIENT_ID y CUELEBRE_GOOGLE_CLIENT_SECRET (docs/gmail-oauth.md).
@@ -45,7 +71,7 @@ Sin cuenta guardada, para pruebas:
 
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
-type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
+pub(crate) type AnyResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 /// Interpreta los argumentos comunes de `sync` y `watch`.
 fn connection(args: &[String]) -> AnyResult<(&str, &str, ImapConfig)> {
@@ -207,17 +233,17 @@ fn logout(args: &[String]) -> AnyResult<()> {
 }
 
 /// Una cuenta guardada, lista para conectar.
-struct Saved {
-    id: String,
-    email: String,
+pub(crate) struct Saved {
+    pub(crate) id: String,
+    pub(crate) email: String,
     settings: AccountSettings,
-    options: SyncOptions,
-    client: Option<OAuthClient>,
+    pub(crate) options: SyncOptions,
+    pub(crate) client: Option<OAuthClient>,
 }
 
 impl Saved {
     /// Lee `<cuenta> [--max N | --all]` y carga los ajustes guardados.
-    fn load(store: &Store, args: &[String]) -> AnyResult<Self> {
+    pub(crate) fn load(store: &Store, args: &[String]) -> AnyResult<Self> {
         let [account, flags @ ..] = args else {
             return Err(USAGE.into());
         };
@@ -259,7 +285,7 @@ impl Saved {
     }
 
     /// Configuración IMAP con credenciales recién renovadas.
-    async fn imap_config(&self) -> AnyResult<ImapConfig> {
+    pub(crate) async fn imap_config(&self) -> AnyResult<ImapConfig> {
         let auth = credentials(
             &self.id,
             &self.email,
@@ -386,51 +412,6 @@ async fn watch(args: &[String]) -> AnyResult<()> {
     }
 }
 
-fn search(args: &[String]) -> AnyResult<()> {
-    let [db, user, query @ ..] = args else {
-        return Err(USAGE.into());
-    };
-    let store = Store::open(db)?;
-    let results = store.search(user, &query.join(" "), 20)?;
-    for message in &results {
-        let sender = message
-            .from
-            .first()
-            .map(|from| from.name.clone().unwrap_or_else(|| from.email.clone()))
-            .unwrap_or_default();
-        println!("{} | {} | {}", sender, message.subject, message.snippet);
-    }
-    println!("{} resultados.", results.len());
-    Ok(())
-}
-
-fn threads(args: &[String]) -> AnyResult<()> {
-    let [db, user, rest @ ..] = args else {
-        return Err(USAGE.into());
-    };
-    let limit = match rest.first() {
-        Some(count) => count
-            .parse()
-            .map_err(|_| format!("número no válido: {count}"))?,
-        None => 20,
-    };
-    let store = Store::open(db)?;
-    for thread in store.threads(user, None, limit, 0)? {
-        println!(
-            "[{}{}] {} | {}",
-            thread.message_count,
-            if thread.unread_count > 0 {
-                format!(", {} sin leer", thread.unread_count)
-            } else {
-                String::new()
-            },
-            thread.subject,
-            thread.snippet.chars().take(70).collect::<String>()
-        );
-    }
-    Ok(())
-}
-
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -438,14 +419,25 @@ async fn main() -> ExitCode {
         Some("login") => match args.get(1).map(String::as_str) {
             Some("gmail") => login_gmail(&args[2..]).await,
             Some("password") => login_password(&args[2..]),
+            Some("list") => accounts(&args[2..]),
             _ => Err(USAGE.into()),
         },
-        Some("accounts") => accounts(&args[1..]),
+        Some(command) if remote::COMMANDS.contains(&command) => {
+            let output = remote::run(command, &args[1..]).await;
+            if output.code == 0 {
+                print!("{}", output.text);
+            } else if args.iter().any(|arg| arg == "--json") {
+                // Con --json también el fallo va por la salida, para quien la lee.
+                print!("{}", output.text);
+            } else {
+                eprint!("{}", output.text);
+            }
+            return ExitCode::from(output.code);
+        }
+        Some("daemon") => daemon::run(&args[1..]).await,
         Some("logout") => logout(&args[1..]),
         Some("sync") => sync(&args[1..]).await,
         Some("watch") => watch(&args[1..]).await,
-        Some("search") => search(&args[1..]),
-        Some("threads") => threads(&args[1..]),
         Some("--version") => {
             println!("cuelebre {}", cuelebre_core::VERSION);
             Ok(())

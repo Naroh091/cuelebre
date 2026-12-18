@@ -11,6 +11,7 @@ mod ai;
 mod attachments;
 mod commands;
 mod drafts;
+mod host;
 mod index;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -167,6 +168,7 @@ pub fn run() {
             });
             attachments::prune(app.handle());
             index::start_all(app.handle());
+            host::start(app.handle());
             let hidden = std::env::args().any(|argument| argument == system::HIDDEN);
             open_main_window(app, !hidden)?;
             system::build_tray(app.handle())?;
@@ -184,6 +186,14 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            host::agents_info,
+            host::agents_list,
+            host::agent_create,
+            host::agent_update,
+            host::agent_revoke,
+            host::agents_audit,
+            host::approvals_pending,
+            host::approval_resolve,
             index::ai_index_status,
             index::ai_index_now,
             index::ai_test_embeddings,

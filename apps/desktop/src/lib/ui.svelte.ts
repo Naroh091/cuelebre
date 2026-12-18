@@ -5,7 +5,7 @@ export type MenuItem = { label: string; icon?: IconName | string; hint?: string;
 type MenuState = { x: number; y: number; right: boolean; title: string | null; items: MenuItem[]; anchor: HTMLElement };
 type ConfirmState = { title: string; body: string; action: string; run: () => void; focusBack: HTMLElement | null };
 
-export type PrefsSection = 'general' | 'write' | 'accounts' | 'ai' | 'privacy' | 'keys';
+export type PrefsSection = 'general' | 'write' | 'accounts' | 'ai' | 'agents' | 'privacy' | 'keys';
 
 class UiState {
   menu = $state<MenuState | null>(null);

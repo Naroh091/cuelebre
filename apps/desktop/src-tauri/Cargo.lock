@@ -843,6 +843,7 @@ version = "0.0.1"
 dependencies = [
  "cuelebre-ai",
  "cuelebre-core",
+ "cuelebre-host",
  "cuelebre-sync",
  "notify-rust",
  "serde",
@@ -852,6 +853,17 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-deep-link",
  "tauri-plugin-single-instance",
+ "tokio",
+]
+
+[[package]]
+name = "cuelebre-host"
+version = "0.0.1"
+dependencies = [
+ "cuelebre-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
  "tokio",
 ]
 

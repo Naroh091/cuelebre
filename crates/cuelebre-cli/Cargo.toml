@@ -13,8 +13,13 @@ path = "src/main.rs"
 
 [dependencies]
 cuelebre-core.workspace = true
+cuelebre-host.workspace = true
 cuelebre-sync.workspace = true
-tokio = { version = "1.54.2", features = ["rt", "macros"] }
+serde_json = "1.0.145"
+tokio = { version = "1.54.2", features = ["rt", "macros", "sync", "time"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true

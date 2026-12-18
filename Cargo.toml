@@ -4,6 +4,7 @@ members = [
     "crates/cuelebre-core",
     "crates/cuelebre-sync",
     "crates/cuelebre-ai",
+    "crates/cuelebre-host",
     "crates/cuelebre-cli",
     "crates/cuelebre-mcp",
     "crates/cuelebre-testkit",
@@ -23,6 +24,7 @@ publish = false
 cuelebre-core = { path = "crates/cuelebre-core" }
 cuelebre-testkit = { path = "crates/cuelebre-testkit" }
 cuelebre-sync = { path = "crates/cuelebre-sync" }
+cuelebre-host = { path = "crates/cuelebre-host" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

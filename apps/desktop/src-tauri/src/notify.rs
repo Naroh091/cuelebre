@@ -104,6 +104,26 @@ pub fn arrived(app: &AppHandle, account_id: &str, arrivals: Vec<Arrival>) {
     }
 }
 
+/// Avisa de que un agente espera el visto bueno del usuario. Como los demás
+/// avisos, solo si no está mirando la ventana y los tiene activados.
+pub fn approval(app: &AppHandle, client: &str, summary: &str) {
+    let state = app.state::<AppState>();
+    if system::is_watching(app) || !system::flag(&state, "notifications", true) {
+        return;
+    }
+    let text = Text {
+        title: format!("{client} espera tu confirmación"),
+        subtitle: String::new(),
+        body: summary.to_owned(),
+    };
+    show(
+        app,
+        text,
+        system::flag(&state, "notificationSound", true),
+        None,
+    );
+}
+
 /// Enseña un aviso y espera en su propio hilo a lo que se haga con él.
 fn show(app: &AppHandle, text: Text, sound: bool, arrival: Option<Arrival>) {
     let app = app.clone();

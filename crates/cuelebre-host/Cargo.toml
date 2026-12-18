@@ -1,0 +1,18 @@
+[package]
+name = "cuelebre-host"
+description = "Protocolo entre el anfitrión de Cuelebre y sus clientes (CLI, MCP)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+cuelebre-core.workspace = true
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+thiserror = "2.0.17"
+tokio = { version = "1.54.2", features = ["rt", "net", "io-util", "sync", "time", "macros"] }
+
+[lints]
+workspace = true

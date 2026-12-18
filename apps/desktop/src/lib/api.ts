@@ -152,6 +152,15 @@ export type AiEvent = { token: number; text?: string; tool?: string; label?: str
 /** El asistente quiere cambiar algo y espera permiso. */
 export type AiConfirm = { id: number; token: number; tool: string; summary: string; detail: string };
 export type AiAnswer = { text: string; cut: boolean };
+/** Hasta dónde llega un agente; cada nivel incluye los anteriores. */
+export type AgentLevel = 'read' | 'drafts' | 'reversible' | 'send';
+/** Sobre qué correo puede actuar; nulo es «todo». */
+export type AgentScope = { accounts: string[] | null; folders: number[] | null; deniedFolders: number[]; deniedSenders: string[] };
+export type AgentClient = { id: number; name: string; kind: 'agent' | 'view' | 'assistant'; level: AgentLevel; scope: AgentScope; createdAt: number; lastSeen: number | null; revoked: boolean };
+export type AuditEntry = { id: number; at: number; clientId: number | null; client: string; action: string; detail: string; outcome: string };
+/** Algo que un agente ha pedido y espera a que el usuario lo confirme. */
+export type Approval = { id: number; at: number; clientId: number | null; client: string; action: string; summary: string; payload: Record<string, unknown>; state: string };
+export type AgentsInfo = { socket: string; supported: boolean };
 /** Cuánto de una cuenta está indexado para buscar por significado. */
 export type AiIndexStatus = { accountId: string; done: number; total: number; running: boolean; error: string | null };
 
@@ -239,6 +248,16 @@ export interface Backend {
   /** Comprueba que el modelo calcula vectores; devuelve su tamaño. */
   aiTestEmbeddings(endpoint: string, model: string): Promise<number>;
   onIndex(handler: (s: AiIndexStatus) => void): Promise<() => void>;
+  agentsInfo(): Promise<AgentsInfo>;
+  agentsList(): Promise<AgentClient[]>;
+  /** Da de alta un agente. La clave solo se devuelve esta vez. */
+  agentCreate(name: string, level: AgentLevel, scope: AgentScope): Promise<{ client: AgentClient; token: string }>;
+  agentUpdate(id: number, level: AgentLevel, scope: AgentScope): Promise<void>;
+  agentRevoke(id: number): Promise<void>;
+  agentsAudit(clientId: number | null, limit: number): Promise<AuditEntry[]>;
+  approvalsPending(): Promise<Approval[]>;
+  approvalResolve(id: number, approve: boolean): Promise<void>;
+  onApprovals(handler: () => void): Promise<() => void>;
   aiConfig(): Promise<AiConfig>;
   aiSaveOptions(options: AiOptions): Promise<void>;
   /** Guarda el servicio y deja su clave en el llavero del sistema. Devuelve su identificador. */
@@ -333,6 +352,15 @@ async function tauriBackend(): Promise<Backend> {
     aiIndexNow: () => invoke<void>('ai_index_now'),
     aiTestEmbeddings: (endpoint, model) => invoke<number>('ai_test_embeddings', { endpoint, model }),
     onIndex: (handler) => listen<AiIndexStatus>('cuelebre://index', (e) => handler(e.payload)),
+    agentsInfo: () => invoke<AgentsInfo>('agents_info'),
+    agentsList: () => invoke<AgentClient[]>('agents_list'),
+    agentCreate: (name, level, scope) => invoke<{ client: AgentClient; token: string }>('agent_create', { name, level, scope }),
+    agentUpdate: (id, level, scope) => invoke<void>('agent_update', { id, level, scope }),
+    agentRevoke: (id) => invoke<void>('agent_revoke', { id }),
+    agentsAudit: (clientId, limit) => invoke<AuditEntry[]>('agents_audit', { clientId, limit }),
+    approvalsPending: () => invoke<Approval[]>('approvals_pending'),
+    approvalResolve: (id, approve) => invoke<void>('approval_resolve', { id, approve }),
+    onApprovals: (handler) => listen<null>('cuelebre://approvals', () => handler()),
     aiConfig: () => invoke<AiConfig>('ai_config'),
     aiSaveOptions: (options) => invoke<void>('ai_save_options', { options }),
     aiSaveEndpoint: (input) => invoke<string>('ai_save_endpoint', { input }),
