@@ -88,7 +88,6 @@
     border-radius: var(--r2);
     overflow: hidden;
     background: #fff;
-    box-shadow: 0 0 0 1px var(--line2);
   }
   iframe {
     display: block;
