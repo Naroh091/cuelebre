@@ -751,6 +751,31 @@ table.tasks tr:first-child>*{border-top:0;color:var(--mut);font-size:12.5px}
 .mnew{display:flex;align-items:center;gap:8px;padding:4px 0;color:var(--acc-text);font-size:12px;font-weight:600}
 .mnew::before{content:"";flex:1;height:1px;background:var(--acc)}
 @media (prefers-reduced-motion:reduce){.dhandle{transition:none}}
+/* Los correos del hilo abierto, bajo su fila: cada uno se elige y tiene sus acciones */
+.row.sel.has{border-radius:8px 8px 0 0}
+.rtl{background:var(--acc-soft);border-radius:0 0 8px 8px;padding:0 6px 6px 11px;margin-bottom:2px}
+.rti{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:0 11px;align-items:center;min-height:32px;padding:3px 4px 3px 0;border-radius:6px;position:relative;font-size:12.5px;cursor:default;outline-offset:-2px}
+.rti::before{content:"";position:absolute;left:10px;top:0;bottom:0;width:2px;background:var(--line)}
+.rti:first-child::before{top:-8px}
+.rti:last-child::before{bottom:50%}
+.rti .av{position:relative;z-index:1;margin:0;border:0;background:var(--bg2);color:var(--acc-text);box-shadow:0 0 0 3px var(--acc-soft)}
+.rti .x{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
+.rti .x b{font-weight:600;color:var(--ink);margin-right:5px}
+.rti time{color:var(--mut);font-size:11.5px;white-space:nowrap;padding-right:4px}
+.rti .ra{display:none;gap:0}
+.rti .ra .ib{width:26px;height:26px}
+.rti .ra .ib svg{width:14px;height:14px}
+.rti:hover .ra,.rti:focus-within .ra{display:flex}
+.rti:hover time,.rti:focus-within time{display:none}
+.rti:hover{background:color-mix(in srgb,var(--bg2) 55%,transparent)}
+.rti[aria-current="true"]{background:var(--bg2);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.rti[aria-current="true"] .av{box-shadow:0 0 0 3px var(--bg2);background:var(--acc-soft)}
+.rti.new .x b::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--acc);margin-right:5px;vertical-align:middle}
+/* Acciones de un correo abierto, en la lectura */
+.mact{display:flex;align-items:center;gap:2px;padding:0 4px 12px 40px;color:var(--ink2)}
+.mact .lnk{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:var(--r1);font-size:12.5px;color:var(--ink2)}
+.mact .lnk:hover{background:var(--bg1);color:var(--acc-text)}
+.mact .lnk svg{width:14px;height:14px}
 .msg.pick{animation:pick 1.2s ease}
 @keyframes pick{from{background:var(--acc-soft)}to{background:transparent}}
 @media (prefers-reduced-motion:reduce){.msg.pick{animation:none}}
@@ -812,7 +837,7 @@ table.tasks tr:first-child>*{border-top:0;color:var(--mut);font-size:12.5px}
 <script>
 "use strict";
 /* ---------- Iconos ---------- */
-const ICONS={inbox:"M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z",star:"M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.900 6.800 19.700l1-5.900L3.500 9.700l5.900-.8z",clock:"M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18z",draft:"M4 20h4L19 9l-4-4L4 16zM13 7l4 4",send:"M4 12l16-8-6 16-3-7z",cal:"M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",archive:"M3 5h18v4H3zM5 9v10h14V9M10 13h4",trash:"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",tag:"M3 12V4h8l10 10-8 8zM7.500 8h.01",folder:"M3 6h6l2 2h10v11H3z",search:"M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4",spark:"M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800zM19 16l.8 2.200L22 19l-2.200.8L19 22l-.8-2.200L16 19l2.200-.8z",reply:"M10 6l-6 6 6 6M4 12h10a6 6 0 016 6v1",replyall:"M8 6l-6 6 6 6M13 6l-6 6 6 6M7 12h8a6 6 0 016 6v1",forward:"M14 6l6 6-6 6M20 12H10a6 6 0 00-6 6v1",mail:"M3 6h18v12H3zM3 7l9 7 9-7",clip:"M20 11l-8.500 8.500a5 5 0 01-7-7L13 4a3.500 3.500 0 015 5l-8.500 8.500a2 2 0 01-3-3L14 7",x:"M6 6l12 12M18 6L6 18",plus:"M12 5v14M5 12h14",sun:"M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M5 19l1.500-1.500M17.500 6.500L19 5",moon:"M20 14.500A8.500 8.500 0 019.500 4 8.500 8.500 0 1020 14.500z",dock:"M3 5h18v14H3zM15 5v14",user:"M12 12a4 4 0 100-8 4 4 0 000 8zM4 20c1-4 4-6 8-6s7 2 8 6",bot:"M5 9h14v10H5zM12 9V5M12 5h.01M9 14h.01M15 14h.01M2 13v3M22 13v3",sliders:"M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",check:"M5 12l5 5 9-10",chev:"M6 9l6 6 6-6",box:"M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8",board:"M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z",shield:"M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z",sync:"M4 12a8 8 0 0114-5l2 2M20 5v4h-4M20 12a8 8 0 01-14 5l-2-2M4 19v-4h4",kbd:"M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8",move:"M3 6h6l2 2h10v11H3zM10 14h6M14 11l3 3-3 3",wifioff:"M3 3l18 18M5 12a10 10 0 014-2.500M19 12a10 10 0 00-5-3M8.500 15.500a5 5 0 017 0M12 19h.01",info:"M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7.500h.01",bell:"M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 20h4",news:"M4 5h13v14H4zM17 9h3v8a2 2 0 01-2 2M7 9h7M7 13h7M7 16h4",euro:"M17 6a7 7 0 100 12M4 10h9M4 14h8",sort:"M4 7h16M7 12h10M10 17h4",brush:"M20 4c-3.500 1.500-7 5-9.500 9.500l2 2C17 13 19.500 8 20 4zM9 14.500c-2.300 0-3.800 1.400-3.800 3.600 0 1-.9 1.700-2.200 1.900 4.800 1.500 8.300-.4 8.300-3.300 0-1.200-1-2.200-2.300-2.200z"};
+const ICONS={more:"M5 12h.01M12 12h.01M19 12h.01",inbox:"M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z",star:"M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.900 6.800 19.700l1-5.900L3.500 9.700l5.900-.8z",clock:"M12 7v5l3 2M12 3a9 9 0 100 18 9 9 0 000-18z",draft:"M4 20h4L19 9l-4-4L4 16zM13 7l4 4",send:"M4 12l16-8-6 16-3-7z",cal:"M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",archive:"M3 5h18v4H3zM5 9v10h14V9M10 13h4",trash:"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",tag:"M3 12V4h8l10 10-8 8zM7.500 8h.01",folder:"M3 6h6l2 2h10v11H3z",search:"M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4",spark:"M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800zM19 16l.8 2.200L22 19l-2.200.8L19 22l-.8-2.200L16 19l2.200-.8z",reply:"M10 6l-6 6 6 6M4 12h10a6 6 0 016 6v1",replyall:"M8 6l-6 6 6 6M13 6l-6 6 6 6M7 12h8a6 6 0 016 6v1",forward:"M14 6l6 6-6 6M20 12H10a6 6 0 00-6 6v1",mail:"M3 6h18v12H3zM3 7l9 7 9-7",clip:"M20 11l-8.500 8.500a5 5 0 01-7-7L13 4a3.500 3.500 0 015 5l-8.500 8.500a2 2 0 01-3-3L14 7",x:"M6 6l12 12M18 6L6 18",plus:"M12 5v14M5 12h14",sun:"M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M5 19l1.500-1.500M17.500 6.500L19 5",moon:"M20 14.500A8.500 8.500 0 019.500 4 8.500 8.500 0 1020 14.500z",dock:"M3 5h18v14H3zM15 5v14",user:"M12 12a4 4 0 100-8 4 4 0 000 8zM4 20c1-4 4-6 8-6s7 2 8 6",bot:"M5 9h14v10H5zM12 9V5M12 5h.01M9 14h.01M15 14h.01M2 13v3M22 13v3",sliders:"M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",check:"M5 12l5 5 9-10",chev:"M6 9l6 6 6-6",box:"M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8",board:"M4 4h4v16H4zM10 4h4v10h-4zM16 4h4v13h-4z",shield:"M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z",sync:"M4 12a8 8 0 0114-5l2 2M20 5v4h-4M20 12a8 8 0 01-14 5l-2-2M4 19v-4h4",kbd:"M3 7h18v10H3zM7 11h.01M11 11h.01M15 11h.01M8 14h8",move:"M3 6h6l2 2h10v11H3zM10 14h6M14 11l3 3-3 3",wifioff:"M3 3l18 18M5 12a10 10 0 014-2.500M19 12a10 10 0 00-5-3M8.500 15.500a5 5 0 017 0M12 19h.01",info:"M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7.500h.01",bell:"M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 20h4",news:"M4 5h13v14H4zM17 9h3v8a2 2 0 01-2 2M7 9h7M7 13h7M7 16h4",euro:"M17 6a7 7 0 100 12M4 10h9M4 14h8",sort:"M4 7h16M7 12h10M10 17h4",brush:"M20 4c-3.500 1.500-7 5-9.500 9.500l2 2C17 13 19.500 8 20 4zM9 14.500c-2.300 0-3.800 1.400-3.800 3.600 0 1-.9 1.700-2.200 1.900 4.800 1.500 8.300-.4 8.300-3.300 0-1.200-1-2.200-2.300-2.200z"};
 document.getElementById('defs').innerHTML=Object.entries(ICONS).map(([k,d])=>`<symbol id="i-${k}" viewBox="0 0 24 24"><path d="${d}"/></symbol>`).join('');
 const ic=n=>`<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const $=(s,r=document)=>r.querySelector(s);
@@ -1213,11 +1238,12 @@ function renderList(){
   <button class="ib" data-act="b-label" aria-label="Etiquetar las seleccionadas" title="Etiquetar">${ic('tag')}</button>
   <button class="btn sm ghost" data-act="b-clear">Cancelar</button>`;
  const row=c=>{const s=sender(c),st=c.snoozed||c.sched,out=c.folder==='sent'||c.folder==='drafts'||c.folder==='scheduled';
-  return `<div class="row ${c.unread?'unread':''} ${c.id===S.sel?'sel':''} ${S.checked.has(c.id)?'chk':''}" role="option" aria-selected="${c.id===S.sel}" tabindex="${c.id===S.sel?0:-1}" data-act="open" data-id="${c.id}" aria-label="${esc(s.n)}, ${esc(c.subj)}${c.unread?', no leído':''}${c.star?', destacado':''}${c.att?', con adjunto':''}${c.labels.length?', etiquetas '+c.labels.join(' y '):''}${st?', '+esc(st):''}, cuenta ${ACC[c.acc].e}">
+  const has=S.tl==='linea'&&c.id===S.sel&&c.msgs.length>1;
+  return `<div class="row ${has?'has':''} ${c.unread?'unread':''} ${c.id===S.sel?'sel':''} ${S.checked.has(c.id)?'chk':''}" role="option" aria-selected="${c.id===S.sel}" tabindex="${c.id===S.sel?0:-1}" data-act="open" data-id="${c.id}" aria-label="${esc(s.n)}, ${esc(c.subj)}${c.unread?', no leído':''}${c.star?', destacado':''}${c.att?', con adjunto':''}${c.labels.length?', etiquetas '+c.labels.join(' y '):''}${st?', '+esc(st):''}, cuenta ${ACC[c.acc].e}">
    <span class="gut">${s.k?av(s):`<span class="av sq" aria-hidden="true">${ic(AUTOIC[c.id]||'mail')}</span>`}<input type="checkbox" data-act="check" data-id="${c.id}" ${S.checked.has(c.id)?'checked':''} aria-label="Seleccionar ${esc(c.subj)}" tabindex="-1"></span>
    <div style="min-width:0"><div class="r1"><span class="from">${c.unread?'<i class="ud"></i>':''}${esc(out?'Para: '+c.msgs[0].to:s.n)}</span>${c.count>1?`<span class="cnt" title="${c.count} mensajes en el hilo">${c.count}</span>`:''}<time>${c.time}</time></div>
    <div class="subj">${esc(c.subj)}</div>
-   <div class="r3"><span class="snip ${st?'st':''}">${esc(st||c.snip)}</span><span class="marks">${c.labels.map(l=>`<i class="ld" style="background:${LABELS[l]}" title="Etiqueta ${l}"></i>`).join('')}${c.att?`<span title="Con adjunto">${ic('clip')}</span>`:''}<i class="acc-dot acc-${c.acc}" title="Cuenta ${ACC[c.acc].e}"></i><button class="starb" data-act="star" data-id="${c.id}" aria-pressed="${!!c.star}" aria-label="${c.star?'Quitar de destacados':'Destacar'}" title="${c.star?'Quitar de destacados':'Destacar'}" tabindex="-1">${ic('star')}</button></span></div></div></div>`;};
+   <div class="r3"><span class="snip ${st?'st':''}">${esc(st||c.snip)}</span><span class="marks">${c.labels.map(l=>`<i class="ld" style="background:${LABELS[l]}" title="Etiqueta ${l}"></i>`).join('')}${c.att?`<span title="Con adjunto">${ic('clip')}</span>`:''}<i class="acc-dot acc-${c.acc}" title="Cuenta ${ACC[c.acc].e}"></i><button class="starb" data-act="star" data-id="${c.id}" aria-pressed="${!!c.star}" aria-label="${c.star?'Quitar de destacados':'Destacar'}" title="${c.star?'Quitar de destacados':'Destacar'}" tabindex="-1">${ic('star')}</button></span></div></div></div>`+(has?listLine(c):'');};
  $('#list').innerHTML=all.length?groups.map((g,gi)=>(g.t?`<div class="grp" role="presentation">${g.t}<span>${g.items.length}</span>${gi===0?prov('clasif'):''}</div>`:'')+g.items.map(row).join('')).join(''):
   `<div class="empty"><p><b>Aquí no hay nada.</b></p><p>Cuando llegue correo a esta vista, lo verás aquí.</p></div>`;
 }
@@ -1226,13 +1252,26 @@ function dayOf(t){const d=t.includes(',')?t.split(',')[0]:t,W={Lun:'Lunes',Mar:'
 function hourOf(t){return t.includes(',')?t.split(',')[1].trim():t;}
 /* Línea temporal: dice en qué mensaje estás y lleva a cualquiera. No cambia cómo se lee el hilo:
    mismo orden que el resto de la aplicación y los mensajes leídos plegados. */
+/* Un hilo es una cosa y cada correo suyo, otra: al abrir el hilo, sus correos salen bajo la fila. */
+function listLine(c){const at=S.newAt[c.id]??Infinity,cur=S.at[c.id]??lineOrder(c)[0],ib=(a,i,ico,l)=>`<button class="ib" data-act="${a}" data-i="${i}" aria-label="${l}" title="${l}" tabindex="-1">${ic(ico)}</button>`;
+ return `<div class="rtl" role="group" aria-label="Correos de esta conversación">${lineOrder(c).map(i=>{const m=c.msgs[i],w=who(m,c);
+  return `<div class="rti ${i>=at?'new':''}" role="button" tabindex="0" data-act="pickmsg" data-i="${i}" aria-current="${i===cur}" aria-label="Correo de ${esc(w.n)}, ${esc(m.t)}${i>=at?', sin leer':''}. Intro para abrirlo; menú contextual para más acciones">${av(w,'sm')}<span class="x"><b>${esc(w.n.split(' ')[0])}</b>${esc(strip(m.b).slice(0,90))}</span><time>${esc(m.t.startsWith('Hoy')?hourOf(m.t):m.t.split(',')[0])}</time><span class="ra">${ib('msgreply',i,'reply','Responder a este correo')}${ib('msgfwd',i,'forward','Reenviar este correo')}${ib('msgmenu',i,'more','Más acciones con este correo')}</span></div>`;}).join('')}</div>`;}
+/* Acciones sobre un solo correo del hilo. */
+function replyMsg(i,mode){const c=byId(S.sel),m=c.msgs[i],w=who(m,c),one=w.n+' <'+w.e+'>';
+ composer({acc:c.acc,to:mode==='fwd'?'':mode==='all'?one+', '+m.to:one,subj:(mode==='fwd'?'Rv: ':'Re: ')+c.subj,body:mode==='fwd'?'\n\nMensaje reenviado de '+w.n+' ('+m.t+'):\n'+strip(m.b):''});}
+function dropMsg(i,done){const c=byId(S.sel);if(c.msgs.length<2){done==='Archivado'?A.archive():A.trash();return;}
+ const m=c.msgs.splice(i,1)[0],reset=()=>{c.count=c.msgs.length;S.open[c.id]=new Set([c.msgs.length-1]);delete S.at[c.id];delete S.newAt[c.id];S.lined?.delete(c.id);};reset();renderAll();
+ toast(done+' un correo de la conversación',()=>{c.msgs.splice(i,0,m);reset();});}
+function msgMenu(anchor,i){const c=byId(S.sel),w=who(c.msgs[i],c);openMenu(anchor,[{l:'Responder',i:'reply',run:()=>replyMsg(i)},{l:'Responder a todos',i:'replyall',run:()=>replyMsg(i,'all')},{l:'Reenviar',i:'forward',run:()=>replyMsg(i,'fwd')},{sep:1},
+ {l:'Marcar como no leído desde aquí',i:'mail',run:()=>{S.newAt[c.id]=i;c.unread=1;renderAll();toast('Marcado como no leído desde este correo');}},{sep:1},
+ {l:'Archivar solo este correo',i:'archive',run:()=>dropMsg(i,'Archivado')},{l:'Eliminar solo este correo',i:'trash',run:()=>dropMsg(i,'Eliminado')}],`Correo de ${esc(w.n)}, ${esc(c.msgs[i].t)}`);}
 function lineOrder(c){const o=c.msgs.map((_,i)=>i);return S.order==='new'?o.reverse():o;}
 function goMsg(i,open){const c=byId(S.sel);if(!c)return;S.at[c.id]=i;if(open&&!S.open[c.id].has(i)){S.open[c.id].add(i);renderReader();}
  const m=$(`#reader .msg[data-i="${i}"]`),b=$('#reader .rbody');if(!m||!b)return;S.lineJump=Date.now();b.scrollTop=Math.max(0,m.offsetTop-b.offsetTop-10);
  if(open){m.classList.remove('pick');void m.offsetWidth;m.classList.add('pick');}syncLine(c);}
 function syncLine(c){const tr=$('#dtrack'),h=$('#dhandle');if(!tr)return;const ord=lineOrder(c),n=ord.length,cur=S.at[c.id]??ord[0],pos=ord.indexOf(cur),m=c.msgs[cur],w=who(m,c);
  h.style.top=pos/(n-1)*(tr.clientHeight-h.offsetHeight)+'px';h.innerHTML=`<b>${cur+1} / ${n}</b><span>${esc(m.t)}</span>`;
- h.setAttribute('aria-valuenow',cur+1);h.setAttribute('aria-valuetext',`Mensaje ${cur+1} de ${n}, ${w.n}, ${m.t}`);$$('.dtick',tr).forEach(t=>t.classList.toggle('cur',+t.dataset.i===cur));}
+ h.setAttribute('aria-valuenow',cur+1);h.setAttribute('aria-valuetext',`Mensaje ${cur+1} de ${n}, ${w.n}, ${m.t}`);$$('.dtick',tr).forEach(t=>t.classList.toggle('cur',+t.dataset.i===cur));$$('#list .rti').forEach(t=>t.setAttribute('aria-current',+t.dataset.i===cur));}
 function wireLine(c){const b=$('#reader .rbody'),nav=$('#dtl'),tr=$('#dtrack'),h=$('#dhandle');if(!nav)return;const ord=lineOrder(c),n=ord.length;
  /* Al desplazar la lectura, el tirador pasa al mensaje que queda arriba. */
  b.addEventListener('scroll',()=>{if(Date.now()-(S.lineJump||0)<250)return;const top=b.scrollTop,max=b.scrollHeight-b.clientHeight;let cur=ord[0];
@@ -1255,7 +1294,7 @@ function renderReader(){
  const showSum=c.sum&&!S.sumHide.has(c.id);
  const msgCard=i=>{const m=c.msgs[i],w=who(m,c),o=open.has(i);return `<section class="msg" data-i="${i}">
    <button class="mh" data-act="togglemsg" data-i="${i}" aria-expanded="${o}">${av(w)}<span class="mm"><span class="who">${esc(w.n)}</span> <span style="color:var(--mut);font-size:12.5px">${o?esc(w.e):''}</span><br><span class="to">${o?'Para: '+esc(m.to):esc(strip(m.b).slice(0,110))}</span></span>${m.att?ic('clip'):''}<time>${m.t}</time></button>
-   ${o?`<div class="mb">${msgBody(m,w)}</div>`:''}
+   ${o?`<div class="mb">${msgBody(m,w)}</div>${c.msgs.length>1?`<div class="mact" role="group" aria-label="Acciones con este correo de ${esc(w.n)}"><button class="lnk" data-act="msgreply" data-i="${i}">${ic('reply')} Responder</button><button class="lnk" data-act="msgall" data-i="${i}">${ic('replyall')} A todos</button><button class="lnk" data-act="msgfwd" data-i="${i}">${ic('forward')} Reenviar</button><button class="ib" data-act="msgmenu" data-i="${i}" aria-haspopup="menu" aria-label="Más acciones con este correo" title="Más acciones con este correo">${ic('more')}</button></div>`:''}`:''}
   </section>`;};
  const msgBody=(m,w)=>`${S.imgs.has(c.id)?m.b.replace(/<div class="imgph" data-img>[^<]*<\/div>/,'<div class="imgph on">'+esc(w.n)+'</div>'):m.b}
     ${m.att?`<div class="atts">${m.att.map(([n,s])=>`<button class="att" data-act="att" data-n="${esc(n)}"><span class="ext">${n.split('.').pop().toUpperCase()}</span><span>${esc(n)}<small>${s}</small></span></button>`).join('')}</div>`:''}`;
@@ -1274,7 +1313,7 @@ function renderReader(){
   ${un?`<span class="dnew">${un} sin leer</span>`:''}</nav>`;};
  const many=c.msgs.length>1;
  el.innerHTML=`<div class="rhead"><h1 title="${esc(c.subj)}">${esc(c.subj)}</h1><div class="ract">
-  ${tb('archive','archive','Archivar','E')}${tb('trash','trash','Eliminar','⌫')}${tb('snooze','clock','Posponer','H')}${tb('moveto','move','Mover a una carpeta','V')}${tb('label','tag','Etiquetar','L')}
+  ${tb('archive','archive',many?'Archivar la conversación':'Archivar','E')}${tb('trash','trash',many?'Eliminar la conversación':'Eliminar','⌫')}${tb('snooze','clock','Posponer','H')}${tb('moveto','move','Mover a una carpeta','V')}${tb('label','tag','Etiquetar','L')}
   ${c.sum?`<button class="ib" data-act="sumtoggle" aria-pressed="${!!showSum}" aria-label="Mostrar u ocultar el resumen de la conversación" title="Resumen de la conversación">${ic('spark')}</button>`:''}
   <button class="ib" data-act="persona" aria-label="Ver la ficha de la persona" title="Ficha de la persona">${ic('user')}</button>
   <span class="sep"></span>${tb('forward','forward','Reenviar','F')}${tb('replyall','replyall','Responder a todos','⇧⌘R')}
@@ -1392,7 +1431,7 @@ function renderAll(){
  if(inbox){renderList();renderReader();}else renderPage();
  renderDock();renderStatus();
  let pb=$('#prop');if(!pb){pb=document.createElement('div');pb.id='prop';pb.className='prop';pb.setAttribute('role','group');pb.setAttribute('aria-label','Propuesta: cómo se ve un hilo de varios correos');document.body.append(pb);}
- pb.innerHTML=`<span>Hilos de tres correos o más</span><span class="seg">${[['linea','Línea temporal a la derecha'],['no','Como ahora']].map(([v,l])=>`<button data-act="settl" data-v="${v}" aria-pressed="${S.tl===v}">${l}</button>`).join('')}</span>${S.tl==='linea'?`<span>Orden</span><span class="seg">${[['new','Más nuevo arriba'],['old','Más antiguo arriba']].map(([v,l])=>`<button data-act="setorder" data-v="${v}" aria-pressed="${S.order===v}">${l}</button>`).join('')}</span>`:''}`;
+ pb.innerHTML=`<span>Hilos de varios correos</span><span class="seg">${[['linea','Línea temporal a la derecha'],['no','Como ahora']].map(([v,l])=>`<button data-act="settl" data-v="${v}" aria-pressed="${S.tl===v}">${l}</button>`).join('')}</span>${S.tl==='linea'?`<span>Orden</span><span class="seg">${[['new','Más nuevo arriba'],['old','Más antiguo arriba']].map(([v,l])=>`<button data-act="setorder" data-v="${v}" aria-pressed="${S.order===v}">${l}</button>`).join('')}</span>`:''}`;
 }
 
 /* ---------- Búsqueda y preguntas ---------- */
@@ -1508,6 +1547,8 @@ const A={
  filter(el){S.filter=el.dataset.f;S.tab='inbox';S.checked.clear();renderAll();},
  accfilter(el){S.acc=el.dataset.a;S.filter=el.dataset.f;S.tab='inbox';S.checked.clear();renderAll();},
  dtlgo(el){goMsg(+el.dataset.i,true);},
+ pickmsg(el){const i=+el.dataset.i;goMsg(i,true);$$('#list .rti').forEach(t=>t.setAttribute('aria-current',+t.dataset.i===i));},
+ msgreply(el){replyMsg(+el.dataset.i);},msgall(el){replyMsg(+el.dataset.i,'all');},msgfwd(el){replyMsg(+el.dataset.i,'fwd');},msgmenu(el){msgMenu(el.offsetWidth?el:el.closest('.rti,.msg'),+el.dataset.i);},
  setorder(el){S.order=el.dataset.v;S.at={};renderAll();},
  settl(el){S.tl=el.dataset.v;S.open={};S.lined=new Set();S.lineFor=null;history.replaceState(null,'',S.tl==='no'?'#ahora':'#linea');renderAll();},
  tab(el){openTab(el.dataset.id);},
@@ -1583,11 +1624,13 @@ const A={
  clater(el){openMenu(el,['Mañana a las 8:30','El lunes a las 9:00','Dentro de una semana','Elegir día y hora…'].map(l=>({l,i:'clock',run:()=>{S.scheduled++;renderStatus();closeComp('Programado: '+l.toLowerCase().replace('…',''));}})),'Enviar más tarde');},
  cremind(el){openMenu(el,['Si no responden en 2 días','Si no responden en una semana','No recordármelo'].map(l=>({l,run:()=>{$('#cremind span').textContent=l==='No recordármelo'?'Recordármelo si no responden':'Recordatorio: '+l.toLowerCase().replace('si no responden ','');}})),'Recordatorio');}
 };
-document.addEventListener('contextmenu',e=>{const r=e.target.closest('#list .row');if(!r)return;e.preventDefault();const id=r.dataset.id,c=byId(id);select(id);
+document.addEventListener('contextmenu',e=>{const one=e.target.closest('#list .rti, #reader .msg');if(one){e.preventDefault();const x=e.clientX,y=e.clientY;msgMenu({getBoundingClientRect:()=>({left:x,right:x,top:y,bottom:y}),contains:()=>false,focus(){one.focus?.();}},+one.dataset.i);return;}
+ const r=e.target.closest('#list .row');if(!r)return;e.preventDefault();const id=r.dataset.id,c=byId(id);select(id);
  const x=e.clientX,y=e.clientY,at={getBoundingClientRect:()=>({left:x,right:x,top:y,bottom:y}),contains:()=>false,focus(){focusRow();}};
  openMenu(at,[{l:'Responder',i:'reply',k:'⌘R',run:()=>reply()},{l:'Responder a todos',i:'replyall',k:'⇧⌘R',run:()=>reply('all')},{l:'Reenviar',i:'forward',run:()=>reply('fwd')},{sep:1},
   {l:'Marcar como no leído',i:'mail',k:'U',run:()=>A.unread()},{l:c.star?'Quitar de destacados':'Destacar',i:'star',k:'S',run:()=>A.star({dataset:{id}})},{sep:1},
   {l:'Posponer…',i:'clock',k:'H',run:()=>snoozeMenu(at,[id])},{l:'Archivar',i:'archive',k:'E',run:()=>A.archive()},{l:'Mover a…',i:'move',run:()=>A.moveto(at)},{l:'Eliminar',i:'trash',k:'⌫',run:()=>A.trash()}]);});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches?.('.rti')){e.preventDefault();e.stopPropagation();e.target.click();$(`#list .rti[data-i="${e.target.dataset.i}"]`)?.focus();}},true);
 document.addEventListener('click',e=>{
  if(menuEl&&!menuEl.contains(e.target)){const a=menuAnchor;menuEl.remove();menuEl=null;menuAnchor=null;if(a&&a.contains(e.target))return;}
  if(!e.target.closest('#searchwrap'))closeSearch();
