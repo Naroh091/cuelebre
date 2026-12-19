@@ -790,6 +790,9 @@ table.tasks tr:first-child>*{border-top:0;color:var(--mut);font-size:12.5px}
 .rbody .msg.on .mh:hover{background:none}
 .rbody .msg .who{color:var(--pfg)}
 .rbody .msg.on .mb{padding-bottom:8px}
+/* Un correo con HTML propio va en su papel: siempre blanco, con sus colores, sin heredar nada de la hoja ni del tema */
+.paper{background:#fff;color:#1c1c24;color-scheme:light;border-radius:10px;box-shadow:0 0 0 1px var(--line2);overflow:hidden;margin:4px 0 12px}
+.paper p:last-child{margin-bottom:0}
 /* El texto del correo aprovecha el ancho de su hoja, sin pasar de unas 80 letras por renglón */
 .rbody>*{max-width:860px}
 .rbody .mb{max-width:80ch;padding-right:16px}
@@ -892,7 +895,7 @@ const C=[
  msgs:[
   {f:'bea',t:'Vie 11, 16:05',to:'Ana, Carlos, Diana',b:'<p>Hola a todos:</p><p>Con lo que queda por cerrar, propongo que lancemos el <b>miércoles 21 de enero</b>. Nos deja tres semanas de pruebas después de las fiestas.</p><p>¿Cómo lo veis?</p>'},
   {f:'carlos',t:'Vie 11, 17:30',to:'Bea, Ana, Diana',b:'<p>Por mi parte sí, siempre que la beta quede congelada el 9. Necesito hasta el <b>16 de enero</b> para terminar las pruebas de sincronización.</p>'},
-  {f:'diana',t:'Hoy, 9:15',to:'Bea, Ana, Carlos',b:'<p>El 21 me encaja para prensa. Eso sí, necesito que Ana confirme el texto de la nota <b>antes del viernes</b> para enviarla embargada a los medios.</p>'},
+  {f:'diana',t:'Hoy, 9:15',to:'Bea, Ana, Carlos',html:1,b:'<div style="background:#12324a;color:#fff;padding:16px 18px;font:600 16px/1.3 Georgia,serif">Gabinete de prensa</div><div style="padding:16px 18px;font:15px/1.6 Georgia,serif"><p>El 21 me encaja para prensa. Eso sí, necesito que Ana confirme el texto de la nota <b>antes del viernes</b> para enviarla embargada a los medios.</p></div>'},
   {f:'bea',t:'Hoy, 10:42',to:'Ana, Carlos, Diana',b:'<p>Perfecto. Ana, ¿nos das el visto bueno a la fecha? En cuanto digas, lo apunto en el calendario común.</p><p>Bea</p>'}]},
 {id:'fact',acc:'e',subj:'Factura 2026-118 de noviembre',time:'9:58',unread:1,labels:['Facturas'],prio:'alta',
  sem:'pagar pago deuda importe dinero cobro gestoria vencimiento debo',
@@ -929,7 +932,7 @@ const C=[
 {id:'bole',acc:'c',subj:'La Hoja del Lunes n.º 212: diez años de correo lento',time:'7:00',from:{n:'La Hoja del Lunes',e:'boletin@hojadellunes.example'},prio:'baja',img:1,untrusted:1,
  sem:'boletin newsletter lectura articulos noticias suscripcion',
  sum:'Número dedicado al correo sin prisas: una entrevista, tres lecturas recomendadas y una herramienta para limpiar suscripciones.',
- msgs:[{t:'Hoy, 7:00',to:'ana@cuelebre.test',b:'<div class="imgph" data-img>Imagen bloqueada</div><p><b>Diez años de correo lento.</b> Esta semana hablamos con quien decidió contestar solo dos veces al día y no perdió ni un cliente.</p><p>Además: tres lecturas para el puente y una guía para darte de baja de lo que ya no lees.</p><p>Hasta el lunes que viene.</p>'}]},
+ msgs:[{t:'Hoy, 7:00',to:'ana@cuelebre.test',html:1,b:'<div style="padding:16px 18px"><div class="imgph" data-img>Imagen bloqueada</div><p><b>Diez años de correo lento.</b> Esta semana hablamos con quien decidió contestar solo dos veces al día y no perdió ni un cliente.</p><p>Además: tres lecturas para el puente y una guía para darte de baja de lo que ya no lees.</p><p>Hasta el lunes que viene.</p></div>'}]},
 {id:'comida',acc:'c',subj:'¿Comemos el viernes?',time:'Ayer',labels:['Personal'],prio:'normal',
  sem:'quedar restaurante almuerzo plan amigos',
  ext:[['Cuándo','viernes 18, a las 14:00'],['Dónde','Casa Trabanco']],
@@ -1322,7 +1325,7 @@ function renderReader(){
    <button class="mh" data-act="togglemsg" data-i="${i}" aria-expanded="${o}">${av(w)}<span class="mm"><span class="who">${esc(w.n)}</span> <span style="color:var(--mut);font-size:12.5px">${o?esc(w.e):''}</span><br><span class="to">${o?'Para: '+esc(m.to):esc(strip(m.b).slice(0,110))}</span></span>${m.att?ic('clip'):''}<time>${m.t}</time></button>
    ${o?`<div class="mb">${msgBody(m,w)}</div>${c.msgs.length>1?`<div class="mact" role="group" aria-label="Acciones con este correo de ${esc(w.n)}"><button class="lnk" data-act="msgreply" data-i="${i}">${ic('reply')} Responder</button><button class="lnk" data-act="msgall" data-i="${i}">${ic('replyall')} A todos</button><button class="lnk" data-act="msgfwd" data-i="${i}">${ic('forward')} Reenviar</button><button class="ib" data-act="msgmenu" data-i="${i}" aria-haspopup="menu" aria-label="Más acciones con este correo" title="Más acciones con este correo">${ic('more')}</button></div>`:''}`:''}
   </section>`;};
- const msgBody=(m,w)=>`${S.imgs.has(c.id)?m.b.replace(/<div class="imgph" data-img>[^<]*<\/div>/,'<div class="imgph on">'+esc(w.n)+'</div>'):m.b}
+ const msgBody=(m,w)=>`${m.html?'<div class="paper">':''}${S.imgs.has(c.id)?m.b.replace(/<div class="imgph" data-img>[^<]*<\/div>/,'<div class="imgph on">'+esc(w.n)+'</div>'):m.b}${m.html?'</div>':''}
     ${m.att?`<div class="atts">${m.att.map(([n,s])=>`<button class="att" data-act="att" data-n="${esc(n)}"><span class="ext">${n.split('.').pop().toUpperCase()}</span><span>${esc(n)}<small>${s}</small></span></button>`).join('')}</div>`:''}`;
  /* Como ahora: el último mensaje arriba y abierto, los anteriores plegados debajo. */
  const cards=()=>c.msgs.map((_,i)=>i).reverse().map(msgCard).join('');
