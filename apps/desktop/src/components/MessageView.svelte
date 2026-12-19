@@ -8,7 +8,8 @@
   import Icon from './Icon.svelte';
   import MessageBody from './MessageBody.svelte';
 
-  let { message: m }: { message: Message } = $props();
+  /** `many`: el hilo tiene más mensajes, y cada persona se distingue por su color. */
+  let { message: m, many = false }: { message: Message; many?: boolean } = $props();
 
   const open = $derived(app.expanded.has(m.id));
   const from = $derived(m.from[0]);
@@ -31,7 +32,7 @@
   }
 </script>
 
-<section class="msg" class:open aria-label={`Mensaje de ${fromName}, ${msgTime(m.date)}`}>
+<section class="msg" class:open class:pc={many} class:at={many && app.at === m.id} style:--h={many ? app.hue(from?.email) : undefined} data-mid={m.id} aria-label={`Mensaje de ${fromName}, ${msgTime(m.date)}`}>
   <button class="mh" onclick={toggle} aria-expanded={open}>
     <span class="av" class:lg={open} aria-hidden="true">{initials(from)}</span>
     <span class="mm">
@@ -65,11 +66,32 @@
 </section>
 
 <style>
+  /* Plegado, un mensaje es una línea; abierto, una hoja. Así se ve de un vistazo dónde acaba uno y empieza otro. */
   .msg {
-    border-top: 1px solid var(--line2);
+    position: relative;
+    border-radius: 12px;
+    margin: 2px -10px;
+    padding: 0 10px;
   }
-  .msg:first-of-type {
-    border-top: 0;
+  :global(.msg:not(.open)) + .msg:not(.open)::before {
+    content: '';
+    position: absolute;
+    left: 56px;
+    right: 10px;
+    top: -1px;
+    height: 1px;
+    background: var(--line2);
+  }
+  .msg.open {
+    background: var(--bg1);
+    margin: 10px -10px;
+    padding: 4px 10px 2px;
+  }
+  .msg.open .mh:hover {
+    background: none;
+  }
+  .msg.pc .who {
+    color: var(--pfg);
   }
   .mh {
     display: flex;
@@ -78,6 +100,9 @@
     width: 100%;
     text-align: left;
     padding: 10px 4px;
+  }
+  .mh {
+    border-radius: 8px;
   }
   .mh:hover {
     background: var(--bg1);
@@ -140,7 +165,7 @@
     flex: none;
   }
   .mb {
-    padding: 4px 4px 18px;
+    padding: 4px 4px 12px;
   }
   .acts {
     display: flex;
@@ -156,7 +181,7 @@
     color: var(--mut);
   }
   .acts button:hover {
-    background: var(--bg1);
+    background: var(--bg2);
     color: var(--acc-text);
   }
   :global(:root[data-density='compacta']) .mh {

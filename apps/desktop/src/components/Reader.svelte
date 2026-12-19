@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   // Lectura del hilo abierto, con las acciones que hoy existen de verdad.
   import { app } from '../lib/app.svelte';
   import { compose } from '../lib/compose.svelte';
@@ -14,6 +15,7 @@
   import QuickLook from './QuickLook.svelte';
   import QuickReplies from './QuickReplies.svelte';
   import ThreadSummary from './ThreadSummary.svelte';
+  import ThreadLine from './ThreadLine.svelte';
 
   const t = $derived(app.openThread);
   // app.messages sigue en orden cronológico; solo se invierte al pintar.
@@ -22,6 +24,54 @@
   /** El hilo es solo un borrador: lo que toca es seguir escribiéndolo. */
   const onlyDraft = $derived(app.messages.length > 0 && app.messages.every((m) => m.flags.draft) ? app.messages[app.messages.length - 1] : undefined);
   const replyFirst = $derived(look.look.order === 'recent');
+  /** La línea temporal solo compensa a partir de tres mensajes. */
+  const lined = $derived(!onlyDraft && shown.length > 2 && !app.messagesLoading && !app.messagesError);
+
+  let body = $state<HTMLElement | null>(null);
+  /** Mientras la lectura viaja a un mensaje pedido, no se deduce otro del desplazamiento. */
+  let travelling = 0;
+  let frame = 0;
+
+  // Alguien ha pedido un mensaje (la línea temporal, la bandeja, el resumen): la lectura va hasta él.
+  $effect(() => {
+    const j = app.jump;
+    const el = body;
+    if (!j || !el) return;
+    void tick().then(() => {
+      const target = el.querySelector<HTMLElement>(`[data-mid="${j.id}"]`);
+      if (!target) return;
+      // El primero de la lista se enseña con lo que lleva encima (el resumen); los demás, arriba del todo.
+      const first = el.querySelector('[data-mid]') === target;
+      const top = first ? 0 : target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 6;
+      clearTimeout(travelling);
+      travelling = window.setTimeout(arrived, 700);
+      el.scrollTo({ top, behavior: j.fast || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+  });
+
+  /** El viaje ha acabado, o lo ha cortado quien lee al mover la rueda: vuelve a mandar el desplazamiento. */
+  function arrived() {
+    clearTimeout(travelling);
+    travelling = 0;
+  }
+
+  /** El mensaje en el que se está es el último que ha llegado arriba; al final del todo, el último. */
+  function follow() {
+    if (travelling || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const el = body;
+      if (!el) return;
+      const all = [...el.querySelectorAll<HTMLElement>('[data-mid]')];
+      if (!all.length) return;
+      const edge = el.getBoundingClientRect().top + 72;
+      let pick = all[0];
+      for (const m of all) if (m.getBoundingClientRect().top <= edge) pick = m;
+      if (el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 2) pick = all[all.length - 1];
+      const id = Number(pick?.dataset.mid);
+      if (id && id !== app.at) app.at = id;
+    });
+  }
 
   function moveMenu(e: MouseEvent) {
     const thread = t;
@@ -82,7 +132,8 @@
         {/if}
       </div>
     </header>
-    <div class="rbody scroll">
+    <div class="rwrap">
+    <div class="rbody scroll" bind:this={body} onscroll={follow} onscrollend={arrived} onwheel={arrived}>
       {#if app.messagesLoading}
         <p class="state" role="status"><Icon name="sync" size={14} spin /> Cargando mensajes…</p>
       {:else if app.messagesError}
@@ -96,7 +147,7 @@
           <Composer draft={compose.draft} inline first />
         {/if}
         {#each shown as m (m.id)}
-          <MessageView message={m} />
+          <MessageView message={m} many={shown.length > 1} />
         {:else}
           <p class="state">Esta conversación no tiene mensajes en este equipo.</p>
         {/each}
@@ -105,6 +156,8 @@
           <Composer draft={compose.draft} inline />
         {/if}
       {/if}
+    </div>
+    {#if lined}<ThreadLine messages={shown} chrono={read} />{/if}
     </div>
     <QuickLook />
   {/if}
@@ -145,9 +198,19 @@
     background: none;
     color: var(--star);
   }
+  .rwrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
   .rbody {
     flex: 1;
+    min-width: 0;
     padding: 4px 26px 26px;
+  }
+  /* El texto no se estira con la ventana: una hoja de ancho cómodo, pegada al asunto */
+  .rbody > :global(*) {
+    max-width: 860px;
   }
   .rsubj {
     flex: 1;
