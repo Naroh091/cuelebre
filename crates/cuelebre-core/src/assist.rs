@@ -171,11 +171,15 @@ impl Store {
         Ok(details
             .into_iter()
             .filter(|detail| !detail.summary.flags.draft)
-            .map(|detail| {
+            .enumerate()
+            .map(|(position, detail)| {
                 let full = clean::readable(detail.text.as_deref(), detail.html.as_deref());
                 let own = clean::own_words(&full);
-                // Un mensaje que es todo cita (un reenvío, por ejemplo) se lee entero.
-                let text = if own.trim().is_empty() {
+                // Un mensaje que es todo cita (un reenvío, por ejemplo) se lee entero. Y el
+                // primero que tenemos también: lo que cita son mensajes que no están aquí (nos
+                // añadieron a mitad de conversación, o son de antes de la primera
+                // sincronización), y sin ellos el modelo solo vería el final del hilo.
+                let text = if position == 0 || own.trim().is_empty() {
                     full.trim().to_owned()
                 } else {
                     own
@@ -480,6 +484,22 @@ mod tests {
                 .count(),
             4
         );
+        // El primer mensaje que tenemos conserva lo que cita: es la parte del hilo que falta.
+        let mut late = Store::open_in_memory().unwrap();
+        late.upsert_account(A, "ana@cuelebre.test", "Ana").unwrap();
+        let late_inbox = late
+            .upsert_folder(A, "INBOX", Some("/"), Some(FolderRole::Inbox), true)
+            .unwrap();
+        add(
+            &mut late,
+            late_inbox,
+            1,
+            "m9",
+            Some("perdido"),
+            "Te añado al hilo.\n\n> Quedamos en entregar el día 20.",
+        );
+        let text = &late.thread_reading(only_thread(&late), 1000).unwrap()[0].text;
+        assert!(text.contains("Te añado al hilo.") && text.contains("entregar el día 20"));
         // Con un mensaje más, el resumen sigue ahí pero ya no está al día.
         assert_ne!(store.thread_fingerprint(thread).unwrap(), before);
         assert!(!store.summary(thread).unwrap().unwrap().current);
