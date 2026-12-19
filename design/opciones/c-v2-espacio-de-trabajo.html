@@ -751,26 +751,47 @@ table.tasks tr:first-child>*{border-top:0;color:var(--mut);font-size:12.5px}
 .mnew{display:flex;align-items:center;gap:8px;padding:4px 0;color:var(--acc-text);font-size:12px;font-weight:600}
 .mnew::before{content:"";flex:1;height:1px;background:var(--acc)}
 @media (prefers-reduced-motion:reduce){.dhandle{transition:none}}
-/* Los correos del hilo abierto, bajo su fila: cada uno se elige y tiene sus acciones */
+/* Cada persona del hilo lleva su color: el mismo en la bandeja, en la lectura y en la línea temporal.
+   Todos con la misma luz y la misma viveza, para que ninguno pese más que otro. */
+.pc{--pbg:oklch(.935 .04 var(--h));--pfg:oklch(.43 .12 var(--h));--pln:oklch(.72 .1 var(--h))}
+[data-theme="dark"] .pc{--pbg:oklch(.34 .055 var(--h));--pfg:oklch(.87 .085 var(--h));--pln:oklch(.62 .1 var(--h))}
+.pc .av{background:var(--pbg);color:var(--pfg);border:0}
+
+/* Los correos del hilo abierto cuelgan de su fila como ramas: el hilo arriba, sus correos sangrados debajo */
 .row.sel.has{border-radius:8px 8px 0 0}
-.rtl{background:var(--acc-soft);border-radius:0 0 8px 8px;padding:0 6px 6px 11px;margin-bottom:2px}
-.rti{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:0 11px;align-items:center;min-height:32px;padding:3px 4px 3px 0;border-radius:6px;position:relative;font-size:12.5px;cursor:default;outline-offset:-2px}
-.rti::before{content:"";position:absolute;left:10px;top:0;bottom:0;width:2px;background:var(--line)}
-.rti:first-child::before{top:-8px}
-.rti:last-child::before{bottom:50%}
-.rti .av{position:relative;z-index:1;margin:0;border:0;background:var(--bg2);color:var(--acc-text);box-shadow:0 0 0 3px var(--acc-soft)}
+.rtl{--br:color-mix(in srgb,var(--acc) 30%,var(--acc-soft));background:var(--acc-soft);border-radius:0 0 8px 8px;padding:0 6px 8px 0;margin-bottom:2px}
+.rti{display:grid;grid-template-columns:46px minmax(0,1fr);position:relative;font-size:12.5px;cursor:default;outline:0;padding:1.5px 0}
+.rti::before{content:"";position:absolute;left:21px;top:0;bottom:0;width:2px;background:var(--br)}
+.rti:first-child::before{top:-32px}
+.rti:last-child::before{display:none}
+.rti::after{content:"";position:absolute;left:21px;top:0;width:19px;height:50%;border:solid var(--br);border-width:0 0 2px 2px;border-bottom-left-radius:11px;box-sizing:border-box}
+.rti:first-child::after{top:-32px;height:calc(50% + 32px)}
+.rtc{grid-column:2;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:0 9px;align-items:center;min-height:34px;padding:3px 4px 3px 6px;border-radius:8px;min-width:0}
+.rti .av{margin:0}
 .rti .x{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
-.rti .x b{font-weight:600;color:var(--ink);margin-right:5px}
+.rti .x b{font-weight:600;color:var(--pfg);margin-right:6px}
 .rti time{color:var(--mut);font-size:11.5px;white-space:nowrap;padding-right:4px}
 .rti .ra{display:none;gap:0}
 .rti .ra .ib{width:26px;height:26px}
 .rti .ra .ib svg{width:14px;height:14px}
 .rti:hover .ra,.rti:focus-within .ra{display:flex}
 .rti:hover time,.rti:focus-within time{display:none}
-.rti:hover{background:color-mix(in srgb,var(--bg2) 55%,transparent)}
-.rti[aria-current="true"]{background:var(--bg2);box-shadow:0 1px 2px rgba(0,0,0,.08)}
-.rti[aria-current="true"] .av{box-shadow:0 0 0 3px var(--bg2);background:var(--acc-soft)}
-.rti.new .x b::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--acc);margin-right:5px;vertical-align:middle}
+.rti:hover .rtc{background:color-mix(in srgb,var(--bg2) 55%,transparent)}
+.rti:focus-visible .rtc{outline:2px solid var(--acc);outline-offset:-2px}
+.rti[aria-current="true"] .rtc{background:var(--bg2);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.rti[aria-current="true"] .x{color:var(--ink)}
+.rti.new .x{color:var(--ink)}
+.rti.new .rtc::before{content:"";position:absolute;left:38px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 2px var(--acc-soft);z-index:1}
+
+/* En la lectura: el correo abierto es una hoja; los plegados, renglones. El nombre y el avatar llevan el color de quien escribe */
+.rbody .msg{border-top:0;position:relative;border-radius:12px;margin:2px -10px;padding:0 10px}
+.rbody .msg:not(.on)+.msg:not(.on)::before{content:"";position:absolute;left:54px;right:10px;top:-1px;height:1px;background:var(--line2)}
+.rbody .msg.on{background:var(--bg1);margin:10px -10px;padding:4px 10px 2px}
+.rbody .msg.on .mh:hover{background:none}
+.rbody .msg .who{color:var(--pfg)}
+.rbody .msg.on .mb{padding-bottom:8px}
+.dtick.pc{border-color:var(--pln)}
+.dtick.pc.new{background:var(--pln)}
 /* Acciones de un correo abierto, en la lectura */
 .mact{display:flex;align-items:center;gap:2px;padding:0 4px 12px 40px;color:var(--ink2)}
 .mact .lnk{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:var(--r1);font-size:12.5px;color:var(--ink2)}
@@ -1253,9 +1274,11 @@ function hourOf(t){return t.includes(',')?t.split(',')[1].trim():t;}
 /* Línea temporal: dice en qué mensaje estás y lleva a cualquiera. No cambia cómo se lee el hilo:
    mismo orden que el resto de la aplicación y los mensajes leídos plegados. */
 /* Un hilo es una cosa y cada correo suyo, otra: al abrir el hilo, sus correos salen bajo la fila. */
+const HUES=[205,150,65,350,25,310,180,100];
+function hueOf(m,c){if(m.f==='ana')return 275;const k=m.f?Object.keys(P).indexOf(m.f):[...(c.from?.n||'')].reduce((a,ch)=>a+ch.charCodeAt(0),0);return HUES[Math.abs(k)%HUES.length];}
 function listLine(c){const at=S.newAt[c.id]??Infinity,cur=S.at[c.id]??lineOrder(c)[0],ib=(a,i,ico,l)=>`<button class="ib" data-act="${a}" data-i="${i}" aria-label="${l}" title="${l}" tabindex="-1">${ic(ico)}</button>`;
  return `<div class="rtl" role="group" aria-label="Correos de esta conversación">${lineOrder(c).map(i=>{const m=c.msgs[i],w=who(m,c);
-  return `<div class="rti ${i>=at?'new':''}" role="button" tabindex="0" data-act="pickmsg" data-i="${i}" aria-current="${i===cur}" aria-label="Correo de ${esc(w.n)}, ${esc(m.t)}${i>=at?', sin leer':''}. Intro para abrirlo; menú contextual para más acciones">${av(w,'sm')}<span class="x"><b>${esc(w.n.split(' ')[0])}</b>${esc(strip(m.b).slice(0,90))}</span><time>${esc(m.t.startsWith('Hoy')?hourOf(m.t):m.t.split(',')[0])}</time><span class="ra">${ib('msgreply',i,'reply','Responder a este correo')}${ib('msgfwd',i,'forward','Reenviar este correo')}${ib('msgmenu',i,'more','Más acciones con este correo')}</span></div>`;}).join('')}</div>`;}
+  return `<div class="rti pc ${i>=at?'new':''}" style="--h:${hueOf(m,c)}" role="button" tabindex="0" data-act="pickmsg" data-i="${i}" aria-current="${i===cur}" aria-label="Correo de ${esc(w.n)}, ${esc(m.t)}${i>=at?', sin leer':''}. Intro para abrirlo; menú contextual para más acciones"><span class="rtc">${av(w,'sm')}<span class="x"><b>${esc(w.n.split(' ')[0])}</b>${esc(strip(m.b).slice(0,90))}</span><time>${esc(m.t.startsWith('Hoy')?hourOf(m.t):m.t.split(',')[0])}</time><span class="ra">${ib('msgreply',i,'reply','Responder a este correo')}${ib('msgfwd',i,'forward','Reenviar este correo')}${ib('msgmenu',i,'more','Más acciones con este correo')}</span></span></div>`;}).join('')}</div>`;}
 /* Acciones sobre un solo correo del hilo. */
 function replyMsg(i,mode){const c=byId(S.sel),m=c.msgs[i],w=who(m,c),one=w.n+' <'+w.e+'>';
  composer({acc:c.acc,to:mode==='fwd'?'':mode==='all'?one+', '+m.to:one,subj:(mode==='fwd'?'Rv: ':'Re: ')+c.subj,body:mode==='fwd'?'\n\nMensaje reenviado de '+w.n+' ('+m.t+'):\n'+strip(m.b):''});}
@@ -1292,7 +1315,7 @@ function renderReader(){
  const open=S.open[c.id]||(S.open[c.id]=new Set([c.msgs.length-1]));
  const tb=(act,i,l,k)=>`<button class="ib" data-act="${act}" aria-label="${l}" title="${l}${k?' ('+k+')':''}">${ic(i)}</button>`;
  const showSum=c.sum&&!S.sumHide.has(c.id);
- const msgCard=i=>{const m=c.msgs[i],w=who(m,c),o=open.has(i);return `<section class="msg" data-i="${i}">
+ const msgCard=i=>{const m=c.msgs[i],w=who(m,c),o=open.has(i);return `<section class="msg pc ${o?'on':''}" style="--h:${hueOf(m,c)}" data-i="${i}">
    <button class="mh" data-act="togglemsg" data-i="${i}" aria-expanded="${o}">${av(w)}<span class="mm"><span class="who">${esc(w.n)}</span> <span style="color:var(--mut);font-size:12.5px">${o?esc(w.e):''}</span><br><span class="to">${o?'Para: '+esc(m.to):esc(strip(m.b).slice(0,110))}</span></span>${m.att?ic('clip'):''}<time>${m.t}</time></button>
    ${o?`<div class="mb">${msgBody(m,w)}</div>${c.msgs.length>1?`<div class="mact" role="group" aria-label="Acciones con este correo de ${esc(w.n)}"><button class="lnk" data-act="msgreply" data-i="${i}">${ic('reply')} Responder</button><button class="lnk" data-act="msgall" data-i="${i}">${ic('replyall')} A todos</button><button class="lnk" data-act="msgfwd" data-i="${i}">${ic('forward')} Reenviar</button><button class="ib" data-act="msgmenu" data-i="${i}" aria-haspopup="menu" aria-label="Más acciones con este correo" title="Más acciones con este correo">${ic('more')}</button></div>`:''}`:''}
   </section>`;};
@@ -1307,7 +1330,7 @@ function renderReader(){
  const inOrder=()=>lineOrder(c).map(msgCard).join('');
  const rail=()=>{const ord=lineOrder(c),n=ord.length,un=at<n?n-at:0,first=ord[0],last=ord[n-1],short=t=>t.startsWith('Hoy')?t:t.split(',')[0];return `<nav class="dtl" id="dtl" aria-label="Línea temporal de la conversación">
   <button class="dend" data-act="dtlgo" data-i="${first}" title="Ir al mensaje ${S.order==='new'?'más reciente':'más antiguo'}">${esc(short(c.msgs[first].t))}</button>
-  <div class="dtrack" id="dtrack">${ord.map((i,pos)=>{const m=c.msgs[i];return `<button class="dtick ${i>=at?'new':''}" style="top:calc(23px + (100% - 46px)*${pos/(n-1)})" data-act="dtlgo" data-i="${i}" aria-label="Abrir el mensaje ${i+1}, de ${esc(who(m,c).n)}, ${esc(m.t)}" title="${esc(who(m,c).n)}, ${esc(m.t)}" tabindex="-1"></button>`;}).join('')}
+  <div class="dtrack" id="dtrack">${ord.map((i,pos)=>{const m=c.msgs[i];return `<button class="dtick pc ${i>=at?'new':''}" style="--h:${hueOf(m,c)};top:calc(23px + (100% - 46px)*${pos/(n-1)})" data-act="dtlgo" data-i="${i}" aria-label="Abrir el mensaje ${i+1}, de ${esc(who(m,c).n)}, ${esc(m.t)}" title="${esc(who(m,c).n)}, ${esc(m.t)}" tabindex="-1"></button>`;}).join('')}
    <div class="dhandle" id="dhandle" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="1" aria-valuemax="${n}" aria-label="Mensaje de la conversación. Flechas para moverte, Intro para abrirlo"></div></div>
   <button class="dend" data-act="dtlgo" data-i="${last}" title="Ir al mensaje ${S.order==='new'?'más antiguo':'más reciente'}">${esc(short(c.msgs[last].t))}</button>
   ${un?`<span class="dnew">${un} sin leer</span>`:''}</nav>`;};
