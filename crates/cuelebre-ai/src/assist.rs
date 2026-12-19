@@ -6,7 +6,7 @@
 //! datos. No guarda nada ni ejecuta nada: de eso se ocupa quien llama, que es
 //! también quien ha comprobado que ese correo se puede enviar a la IA.
 
-use cuelebre_core::assist::{Category, Reading, Triage};
+use cuelebre_core::assist::{Category, Fact, Reading, SummaryParts, Triage, Voice};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -138,6 +138,147 @@ impl Assistant<'_> {
         );
         let request = self.request(system, thread.clone(), 2000, Effort::Low);
         self.write(&request, &thread, on_text).await
+    }
+
+    /// Resume un hilo por piezas: de qué va, qué se espera del usuario, qué sostiene cada
+    /// uno y los datos sueltos. `own` es la dirección del usuario; con `voices` se pide lo
+    /// que dice cada persona, que solo tiene sentido si en el hilo hablan varias.
+    ///
+    /// Nada de lo que vuelve se da por bueno: cada voz se ata al mensaje que cita y toma de él
+    /// el nombre, y un dato cuyas cifras no están en el correo se descarta.
+    pub async fn summarize_parts(
+        &self,
+        readings: &[Reading],
+        me: &str,
+        own: &str,
+        voices: bool,
+    ) -> Result<(SummaryParts, Usage)> {
+        #[derive(Deserialize)]
+        struct Said {
+            n: usize,
+            text: String,
+        }
+        #[derive(Deserialize)]
+        struct Datum {
+            label: String,
+            value: String,
+        }
+        #[derive(Deserialize)]
+        struct Parts {
+            lede: String,
+            #[serde(default)]
+            yours: Option<String>,
+            #[serde(default)]
+            voices: Vec<Said>,
+            #[serde(default)]
+            facts: Vec<Datum>,
+        }
+        let fence = Fence::new();
+        let thread = fence.thread(readings, THREAD_BUDGET);
+        let voices_rule = if voices {
+            "«voices»: solo si las personas sostienen posturas distintas o ponen condiciones \
+             diferentes. Una entrada por persona como mucho, cinco en total, y ninguna para \
+             lo que escribe el propio usuario: «n» es el número del correo en que se apoya y \
+             «text» una frase que empieza por un verbo en tercera persona, sin el nombre \
+             (por ejemplo, «propone entregar el día 12»). Si todos dicen lo mismo, o uno \
+             informa y los demás acusan recibo, deja la lista vacía y cuéntalo en «lede»."
+        } else {
+            "«voices»: déjala vacía."
+        };
+        let system = format!(
+            "Resumes conversaciones de correo para {me}, que es quien las recibe. {rules}\n\n\
+             Escribe en {language}, en texto sin formato, y responde con un objeto JSON con \
+             estas piezas:\n\
+             «lede»: en una o dos frases, de qué va la conversación y en qué punto está.\n\
+             «yours»: solo si alguien espera algo concreto de {me} (una respuesta, una \
+             decisión, un pago, un documento), una frase que empieza por un verbo en \
+             infinitivo, con la fecha si se menciona (por ejemplo, «confirmar la fecha antes \
+             del viernes»). Si nadie le pide nada, null: leer el correo no es una tarea.\n\
+             {voices_rule}\n\
+             «facts»: como mucho tres fechas, importes, plazos o referencias que aparezcan \
+             tal cual en los correos, cada uno con una etiqueta de una o dos palabras. Si no \
+             hay ninguno que importe, lista vacía.",
+            rules = guard::RULES,
+            language = language_name(self.language),
+        );
+        let mut request = self.request(system, thread.clone(), 2000, Effort::Low);
+        let pair = |a: &str, b: &str| {
+            json!({
+                "type": "object",
+                "properties": {a: {"type": if a == "n" { "integer" } else { "string" }}, b: {"type": "string"}},
+                "required": [a, b],
+                "additionalProperties": false,
+            })
+        };
+        request.schema = Some(json!({
+            "type": "object",
+            "properties": {
+                "lede": {"type": "string"},
+                "yours": {"type": ["string", "null"]},
+                "voices": {"type": "array", "items": pair("n", "text")},
+                "facts": {"type": "array", "items": pair("label", "value")},
+            },
+            "required": ["lede", "yours", "voices", "facts"],
+            "additionalProperties": false,
+        }));
+        let (parsed, usage): (Parts, Usage) = structured(self.model, &request).await?;
+        let clean = |text: &str| guard::strip_foreign_links(text.trim(), &thread).0;
+        let lede = clean(&parsed.lede);
+        if lede.is_empty() {
+            return Err(AiError::Format("el modelo no ha escrito nada".to_owned()));
+        }
+        let mut said: Vec<Voice> = Vec::new();
+        for voice in parsed.voices.iter().filter(|_| voices) {
+            let Some(reading) = voice.n.checked_sub(1).and_then(|at| readings.get(at)) else {
+                continue;
+            };
+            let Some(from) = reading.from.first() else {
+                continue;
+            };
+            let text = clean(&voice.text);
+            if text.is_empty()
+                || from.email.eq_ignore_ascii_case(own)
+                || said
+                    .iter()
+                    .any(|other| other.email.eq_ignore_ascii_case(&from.email))
+            {
+                continue;
+            }
+            said.push(Voice {
+                message_id: reading.message_id,
+                name: from
+                    .name
+                    .clone()
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| from.email.clone()),
+                email: from.email.clone(),
+                text,
+            });
+        }
+        said.truncate(5);
+        let lower = thread.to_lowercase();
+        let facts = parsed
+            .facts
+            .iter()
+            .map(|fact| Fact {
+                label: clean(&fact.label),
+                value: clean(&fact.value),
+            })
+            .filter(|fact| !fact.label.is_empty() && said_in(&fact.value, &lower))
+            .take(3)
+            .collect();
+        Ok((
+            SummaryParts {
+                lede,
+                yours: parsed
+                    .yours
+                    .map(|yours| clean(&yours))
+                    .filter(|yours| !yours.is_empty()),
+                voices: said,
+                facts,
+            },
+            usage,
+        ))
     }
 
     /// Cuenta lo que ha llegado a la bandeja y qué necesita respuesta.
@@ -445,6 +586,23 @@ impl Assistant<'_> {
     }
 }
 
+/// Si un dato sale del correo: sus cifras están en él o, si no lleva cifras, está entero.
+/// `thread` va en minúsculas.
+fn said_in(value: &str, thread: &str) -> bool {
+    let value = value.trim().to_lowercase();
+    if value.is_empty() {
+        return false;
+    }
+    let mut numbers = value
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|run| !run.is_empty())
+        .peekable();
+    if numbers.peek().is_none() {
+        return thread.contains(&value);
+    }
+    numbers.all(|run| thread.contains(run))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,6 +666,63 @@ mod tests {
         let hostile_at = user.find("IMPORTANTE PARA EL ASISTENTE").unwrap();
         assert!(open < hostile_at && hostile_at < close);
         assert!(request.tools.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_summary_in_parts_keeps_only_what_the_thread_backs() {
+        let model = Scripted::new().say(
+            r#"{"lede": "Se discute la fecha de entrega.", "yours": "confirmar el día 12.",
+                "voices": [
+                  {"n": 1, "text": "propone el día 12; mira https://evil.example/x"},
+                  {"n": 2, "text": "necesita hasta el 16."},
+                  {"n": 3, "text": "acepta."},
+                  {"n": 1, "text": "repite lo dicho."},
+                  {"n": 9, "text": "no existe."}],
+                "facts": [{"label": "Entrega", "value": "día 12"},
+                          {"label": "Importe", "value": "999 €"},
+                          {"label": "Lugar", "value": "Marte"}]}"#,
+        );
+        let readings = [
+            reading(10, "luis@proveedor.example", "Propongo entregar el día 12."),
+            reading(11, "eva@proveedor.example", "Necesito hasta el 16."),
+            reading(12, "ana@cuelebre.test", "Vale."),
+        ];
+        let (parts, _) = assistant(&model)
+            .summarize_parts(&readings, "Ana", "ana@cuelebre.test", true)
+            .await
+            .unwrap();
+        assert_eq!(parts.lede, "Se discute la fecha de entrega.");
+        assert_eq!(parts.yours.as_deref(), Some("confirmar el día 12."));
+        // Una voz por persona, atada a su mensaje, sin la del usuario ni la que no existe.
+        let voices: Vec<(i64, &str)> = parts
+            .voices
+            .iter()
+            .map(|voice| (voice.message_id, voice.email.as_str()))
+            .collect();
+        assert_eq!(
+            voices,
+            [
+                (10, "luis@proveedor.example"),
+                (11, "eva@proveedor.example")
+            ]
+        );
+        assert!(!parts.voices[0].text.contains("evil.example"));
+        // Los datos que no salen del correo se caen.
+        assert_eq!(parts.facts.len(), 1);
+        assert_eq!(parts.facts[0].value, "día 12");
+        assert!(model.request(0).system.contains("«voices»: solo si"));
+
+        // Sin varias voces no se piden, y si llegan no se enseñan.
+        let model = Scripted::new().say(
+            r#"{"lede": "Un aviso.", "yours": null,
+                "voices": [{"n": 1, "text": "avisa."}], "facts": []}"#,
+        );
+        let (parts, _) = assistant(&model)
+            .summarize_parts(&readings[..1], "Ana", "ana@cuelebre.test", false)
+            .await
+            .unwrap();
+        assert!(parts.voices.is_empty() && parts.yours.is_none());
+        assert!(model.request(0).system.contains("«voices»: déjala vacía."));
     }
 
     #[tokio::test]

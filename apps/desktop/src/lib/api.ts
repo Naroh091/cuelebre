@@ -143,7 +143,12 @@ export type AiProbe = { models: string[]; capabilities: AiCapabilities | null };
 export type AiUsageRow = { feature: string; endpoint: string; model: string; requests: number; input: number; output: number; /** Millonésimas de dólar; nulo si no se sabe el precio. */ costMicros: number | null };
 export type AiUsage = { monthStart: number; rows: AiUsageRow[]; spentMicros: number };
 /** `current` es falso si el hilo ha cambiado desde que se resumió. */
-export type AiSummary = { text: string; model: string; createdAt: number; current: boolean };
+/** Lo que sostiene una persona en el hilo, con el mensaje en que se apoya. */
+export type AiVoice = { messageId: number; name: string; email: string; text: string };
+/** Las piezas de un resumen: de qué va, qué te toca, qué dice cada uno y los datos sueltos. */
+export type AiSummaryParts = { lede: string; yours: string | null; voices: AiVoice[]; facts: { label: string; value: string }[] };
+/** `parts` falta si el modelo solo supo dar texto; `answered`, si has respondido después de resumir. */
+export type AiSummary = { text: string; parts: AiSummaryParts | null; model: string; createdAt: number; current: boolean; answered: boolean };
 export type AiRewrite = { how: 'shorter' | 'formal' | 'friendly' | 'fix' } | { how: 'translate'; to: string };
 export type AiCategory = 'needs_reply' | 'informative' | 'newsletter' | 'notification' | 'invoice';
 export type AiTriage = { threadId: number; category: AiCategory; /** De 1 (puede esperar) a 3 (urgente). */ priority: number; gist: string; tasks: string[]; due: string | null; facts: { label: string; value: string }[] };

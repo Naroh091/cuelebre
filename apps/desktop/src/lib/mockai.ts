@@ -1,13 +1,13 @@
 // IA de mentira para desarrollar y probar en el navegador. Responde con textos fijos, despacio, como si los escribiera un modelo.
 // Parámetros de la dirección: `sinia` (nada configurado), `iafalla` (el servicio rechaza la clave), `ialenta` (tarda mucho), `iatope` (tope de gasto alcanzado).
-import type { AiConfig, AiConfirm, AiEvent, AiIndexStatus, AiSummary, AiTriage, Backend, Thread } from './api';
+import type { AiConfig, AiConfirm, AiEvent, AiIndexStatus, AiSummary, AiSummaryParts, AiTriage, Backend, Thread } from './api';
 
 type Ai = Pick<
   Backend,
   | 'aiConfig' | 'aiSaveOptions' | 'aiSaveEndpoint' | 'aiRemoveEndpoint' | 'aiTestEndpoint' | 'aiUsage' | 'aiCancel' | 'aiSummary' | 'aiSummarize' | 'aiDigest'
   | 'searchHybrid' | 'aiIndexStatus' | 'aiIndexNow' | 'aiTestEmbeddings' | 'onIndex' | 'aiDraft' | 'aiRewrite' | 'aiQuickReplies' | 'aiTriage' | 'aiTriageNow' | 'aiAsk' | 'aiForgetChat' | 'aiConfirm' | 'onAi' | 'onAiConfirm' | 'onTriage'
 >;
-type World = { params: URLSearchParams; accountIds: () => string[]; subjectOf: (threadId: number) => string | null; firstThreads: () => { id: number; subject: string }[]; search: (accountId: string, query: string, limit: number) => Promise<Thread[]>; anyThread: (accountId: string, skip: number[]) => Thread | null };
+type World = { params: URLSearchParams; accountIds: () => string[]; subjectOf: (threadId: number) => string | null; sendersOf: (threadId: number) => { messageId: number; name: string; email: string; self: boolean }[]; firstThreads: () => { id: number; subject: string }[]; search: (accountId: string, query: string, limit: number) => Promise<Thread[]>; anyThread: (accountId: string, skip: number[]) => Thread | null };
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -154,11 +154,25 @@ export function mockAi(w: World): Ai {
     },
     async aiSummarize(threadId, token) {
       const subject = w.subjectOf(threadId) ?? 'esta conversación';
-      const text = await stream(
-        token,
-        `Se habla de «${subject}». Quien escribe propone cerrar el asunto esta semana y pide confirmación.\n\nQueda pendiente de ti: responder antes del jueves y adjuntar el documento que falta.`,
-      );
-      const summary = { text, model: 'claude-opus-5-5', createdAt: Math.floor(Date.now() / 1000), current: true };
+      const senders = w.sendersOf(threadId);
+      const others = senders.filter((s) => !s.self);
+      // Como la aplicación: lo que dice cada uno solo donde hablan varios.
+      const many = senders.length >= 3 && new Set(others.map((s) => s.email)).size >= 2;
+      const says = ['propone cerrar el asunto esta semana.', 'está de acuerdo, con una condición sobre los plazos.', 'pide tu confirmación antes del jueves.'];
+      const seen = new Set<string>();
+      const voices = many
+        ? others.filter((s) => !seen.has(s.email) && seen.add(s.email)).slice(0, 3).map((s, i) => ({ messageId: s.messageId, name: s.name, email: s.email, text: says[i] ?? says[0]! }))
+        : [];
+      if (stopped.has(token)) throw new Error('Cancelado.');
+      await wait(500);
+      const parts: AiSummaryParts = {
+        lede: `Se habla de «${subject}». Quien escribe propone cerrar el asunto esta semana y pide confirmación.`,
+        yours: others.length ? 'responder antes del jueves y adjuntar el documento que falta.' : null,
+        voices,
+        facts: others.length ? [{ label: 'Tu plazo', value: 'jueves' }] : [],
+      };
+      const text = parts.yours ? `${parts.lede}\nPendiente: ${parts.yours}` : parts.lede;
+      const summary: AiSummary = { text, parts, model: 'claude-opus-5-5', createdAt: Math.floor(Date.now() / 1000), current: true, answered: false };
       summaries.set(threadId, summary);
       return summary;
     },

@@ -374,6 +374,10 @@ const MIGRATIONS: &[&str] = &[
     "
     ALTER TABLE view ADD COLUMN chat TEXT NOT NULL DEFAULT '[]';
     ",
+    // 12: las piezas del resumen (lo que toca, lo que dice cada uno, los datos), en JSON.
+    "
+    ALTER TABLE ai_summary ADD COLUMN parts TEXT;
+    ",
 ];
 
 /// Migración tras la que hay que contar a las personas del correo ya guardado.

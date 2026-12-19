@@ -1,8 +1,10 @@
 <script lang="ts">
-  // Resumen de la conversación abierta. Solo se pide cuando el usuario lo pide; el que ya hay se enseña sin gastar.
+  // Resumen de la conversación abierta: la entradilla del hilo, no un correo más. Solo se pide cuando el usuario lo
+  // pide; el que ya hay se enseña sin gastar.
   import { ai } from '../lib/ai.svelte';
   import { api, errorText, type AiSummary, type Thread } from '../lib/api';
-  import { relTime } from '../lib/format';
+  import { app } from '../lib/app.svelte';
+  import { relTime, shortName } from '../lib/format';
   import Icon from './Icon.svelte';
 
   let { thread: t }: { thread: Thread } = $props();
@@ -13,6 +15,20 @@
   let error = $state<string | null>(null);
   let stop: (() => void) | null = null;
   const can = $derived(ai.allows(t.accountId));
+
+  const parts = $derived(summary?.parts ?? null);
+  /** Lo que se esperaba de ti deja de enseñarse en cuanto lo último del hilo es tuyo. */
+  const yours = $derived(parts?.yours && !summary?.answered ? parts.yours : null);
+  /** Las voces cuyo mensaje sigue en el hilo: las demás ya no llevan a ningún sitio. */
+  const voices = $derived((parts?.voices ?? []).filter((v) => app.messages.some((m) => m.id === v.messageId)));
+  /** Con «Te toca» y voces, la entradilla sobra: diría lo mismo dos veces. */
+  const lede = $derived(parts && !(yours && voices.length) ? parts.lede : null);
+  const count = $derived(app.messages.filter((m) => !m.flags.draft).length);
+  /** El nombre de pila basta, salvo que dos se llamen igual. */
+  const label = (v: { name: string; email: string }) => {
+    const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
+    return voices.filter((o) => first(o.name) === first(v.name)).length > 1 ? shortName(v) : first(v.name);
+  };
 
   $effect(() => {
     const id = t.id;
@@ -63,13 +79,44 @@
 {#if can}
   {#if busy || summary}
     <section class="sum" aria-label="Resumen de la conversación" aria-busy={busy}>
-      <h2><Icon name="spark" size={14} /> Resumen</h2>
-      <p class="txt">{busy ? live || 'Leyendo la conversación…' : summary?.text}</p>
+      {#if busy}
+        <p class="lede"><Icon name="spark" size={17} />{live || 'Leyendo la conversación…'}</p>
+      {:else if summary && parts}
+        {#if yours}<p class="yours"><Icon name="spark" size={17} /><span>Te toca</span> {yours}</p>{/if}
+        <div class="cols">
+          <div class="main">
+            {#if lede}<p class="lede" class:quiet={!!yours}>{#if !yours}<Icon name="spark" size={17} />{/if}{lede}</p>{/if}
+            {#if voices.length}
+              <ul class="voices">
+                {#each voices as v (v.messageId)}
+                  <li>
+                    <button class="pc" style:--h={app.hue(v.email)} onclick={() => app.goMessage(v.messageId)} title={`Abrir el correo de ${v.name}`}>
+                      <i></i><span><b>{label(v)}</b> {v.text}</span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+          {#if parts.facts.length}
+            <dl class="facts">
+              {#each parts.facts as f (f.label + f.value)}
+                <div><dt>{f.label}</dt><dd>{f.value}</dd></div>
+              {/each}
+            </dl>
+          {/if}
+        </div>
+      {:else if summary}
+        <p class="lede plain"><Icon name="spark" size={17} />{summary.text}</p>
+      {/if}
       <div class="by">
         {#if busy}
           <button class="lnk" onclick={() => stop?.()}>Parar</button>
         {:else if summary}
-          <small>Escrito por {summary.model}, {relTime(summary.createdAt)}.{#if !summary.current}{' '}La conversación ha cambiado desde entonces.{/if}</small>
+          <small>
+            Resumen{#if count > 1}{' '}de {summary.current ? `los ${count} mensajes` : 'la conversación'}{/if}, por {summary.model}, {relTime(summary.createdAt)}.{#if summary.answered}{' '}Has
+              respondido después.{:else if !summary.current}{' '}La conversación ha cambiado desde entonces.{/if}
+          </small>
           <button class="lnk" onclick={() => summarize(true)}>Volver a resumir</button>
         {/if}
       </div>
@@ -81,31 +128,108 @@
 {/if}
 
 <style>
+  /* Sin hoja, sin avatar y sin cabecera: es texto de la propia página bajo el asunto, y una raya lo separa de los correos. */
   .sum {
-    margin: 2px 0 14px;
-    padding: 2px 0 2px 14px;
-    border-left: 2px solid var(--acc);
-    max-width: 74ch;
+    margin: 6px 0 16px;
+    padding: 0 0 12px;
+    border-bottom: 1px solid var(--line);
+    container: resumen / inline-size;
   }
-  h2 {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font: 600 12.5px var(--ui);
-    color: var(--acc-text);
-    margin-bottom: 4px;
+  .sum :global(svg) {
+    display: inline-block;
+    color: var(--acc);
+    vertical-align: -2px;
+    margin-right: 7px;
   }
-  .txt {
-    white-space: pre-wrap;
-    line-height: 1.55;
+  .yours {
+    font: 600 18px/1.38 var(--ui);
+    letter-spacing: -0.005em;
+    margin: 0 0 12px;
+    max-width: 46ch;
+    text-wrap: balance;
     overflow-wrap: anywhere;
+  }
+  .yours span {
+    color: var(--acc-text);
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 30px;
+    align-items: start;
+  }
+  .lede {
+    font-size: 15px;
+    line-height: 1.5;
+    max-width: 58ch;
+    overflow-wrap: anywhere;
+  }
+  .lede.quiet {
+    font-size: inherit;
+    color: var(--ink2);
+  }
+  .lede.plain {
+    white-space: pre-wrap;
+  }
+  .voices {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .lede + .voices {
+    margin-top: 8px;
+  }
+  .voices button {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr);
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    padding: 3px 8px;
+    margin-left: -8px;
+    border-radius: 6px;
+    color: var(--ink2);
+    line-height: 1.5;
+  }
+  .voices button:hover {
+    background: var(--bg1);
+    color: var(--ink);
+  }
+  .voices i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--pln);
+    margin-top: 0.5em;
+  }
+  .voices b {
+    font-weight: 600;
+    color: var(--pfg);
+  }
+  .facts {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 2px 0 2px 22px;
+    border-left: 1px solid var(--line);
+  }
+  dt {
+    font-size: 12px;
+    line-height: 1.3;
+    color: var(--mut);
+  }
+  dd {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .by {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 4px 12px;
-    margin-top: 6px;
+    margin-top: 10px;
   }
   small {
     color: var(--mut);
@@ -124,7 +248,22 @@
   .lnk:hover {
     text-decoration: underline;
   }
+  .lnk :global(svg) {
+    margin-right: 0;
+  }
   .start {
     margin-bottom: 8px;
+  }
+  @container resumen (max-width: 520px) {
+    .cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .facts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 24px;
+      border-left: 0;
+      padding: 4px 0 0;
+    }
   }
 </style>

@@ -537,27 +537,66 @@ pub async fn ai_summarize(
         return Ok(saved);
     }
     let service = service(&state, Purpose::Capable)?;
-    let (readings, me, fingerprint) = {
+    let (readings, me, own, fingerprint) = {
         let store = state.store.lock().map_err(text)?;
-        let (readings, me, _) = readings(&store, &service.config, thread_id)?;
+        let (readings, me, account_id) = readings(&store, &service.config, thread_id)?;
+        let own = store
+            .account(&account_id)
+            .map_err(text)?
+            .map(|account| account.email)
+            .unwrap_or_default();
         (
             readings,
             me,
+            own,
             store.thread_fingerprint(thread_id).map_err(text)?,
         )
     };
-    let mut on_text = streamer(&app, token);
-    let (summary, usage) = cancellable(&state, token, async {
-        service
+    // Lo que dice cada uno solo se pide donde hablan varios: tres correos o más y al menos
+    // dos personas que no son el usuario.
+    let others: std::collections::HashSet<String> = readings
+        .iter()
+        .filter_map(|reading| reading.from.first())
+        .map(|from| from.email.to_lowercase())
+        .filter(|email| !email.eq_ignore_ascii_case(&own))
+        .collect();
+    let voices = readings.len() >= 3 && others.len() >= 2;
+    let pieces = cancellable(&state, token, async {
+        Ok(service
             .assistant()
-            .summarize(&readings, &me, &mut on_text)
-            .await
-            .map_err(text)
+            .summarize_parts(&readings, &me, &own, voices)
+            .await)
     })
     .await?;
-    record(&state, &service, "summary", usage);
+    let (summary, parts) = match pieces {
+        Ok((parts, usage)) => {
+            record(&state, &service, "summary", usage);
+            (parts.plain(), Some(parts))
+        }
+        // El modelo no ha sabido dar las piezas: se le pide el resumen de siempre, en texto.
+        Err(AiError::Format(_)) => {
+            let mut on_text = streamer(&app, token);
+            let (summary, usage) = cancellable(&state, token, async {
+                service
+                    .assistant()
+                    .summarize(&readings, &me, &mut on_text)
+                    .await
+                    .map_err(text)
+            })
+            .await?;
+            record(&state, &service, "summary", usage);
+            (summary, None)
+        }
+        Err(error) => return Err(text(error)),
+    };
     with_store(&state, |store| {
-        store.save_summary(thread_id, &fingerprint, &service.name, &summary)?;
+        store.save_summary(
+            thread_id,
+            &fingerprint,
+            &service.name,
+            &summary,
+            parts.as_ref(),
+        )?;
         store.summary(thread_id)
     })?
     .ok_or_else(|| "No se pudo guardar el resumen.".to_owned())

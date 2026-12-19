@@ -6,6 +6,7 @@ import { ai } from './ai.svelte';
 import { SvelteSet } from 'svelte/reactivity';
 import { api, errorText, type FoundEvent, type NewMailAccount, type Account, type Address, type Attachment, type Backend, type Folder, type FolderRole, type Message, type SavedDraft, type SyncStatus, type Thread } from './api';
 import { folderName, sortFolders } from './format';
+import { SELF_HUE, threadHues } from './people';
 import { settings } from './settings.svelte';
 import { ui } from './ui.svelte';
 
@@ -60,6 +61,12 @@ class AppState {
   messagesError = $state<string | null>(null);
   /** Mensajes desplegados y mensajes con las imágenes remotas permitidas (por id). */
   expanded = new SvelteSet<number>();
+  /** El mensaje en el que está la lectura: lo siguen la línea temporal y la bandeja. */
+  at = $state<number | null>(null);
+  /** Petición de llevar la lectura a un mensaje; `n` cambia aunque se pida el mismo dos veces. */
+  jump = $state<{ id: number; n: number; fast: boolean } | null>(null);
+  /** Los mensajes que estaban sin leer al abrir el hilo: abrirlo los marca como leídos, pero siguen siendo lo nuevo. */
+  fresh = new SvelteSet<number>();
   remoteImages = new SvelteSet<number>();
 
   personOpen = $state(false);
@@ -290,6 +297,18 @@ class AppState {
   isSelf(a: Address): boolean {
     return this.ownEmails.has(a.email.toLowerCase());
   }
+  /** El color de cada persona del hilo abierto: el mismo en la lectura, la bandeja y la línea temporal. */
+  #hues = $derived(threadHues(this.messages, (a) => this.isSelf(a)));
+  hue(email: string | undefined): number {
+    return this.#hues.get((email ?? '').toLowerCase()) ?? SELF_HUE;
+  }
+  /** Lleva la lectura a un mensaje del hilo abierto y, salvo que se diga otra cosa, lo despliega. */
+  goMessage(id: number, open = true, fast = false) {
+    if (!this.messages.some((m) => m.id === id)) return;
+    if (open) this.expanded.add(id);
+    this.at = id;
+    this.jump = { id, n: (this.jump?.n ?? 0) + 1, fast };
+  }
 
   // ---------- Lista ----------
 
@@ -510,6 +529,9 @@ class AppState {
     this.openKey = key;
     this.messages = [];
     this.expanded.clear();
+    this.fresh.clear();
+    this.at = null;
+    this.jump = null;
     await this.#loadMessages(t, false, settle);
   }
 
@@ -542,6 +564,12 @@ class AppState {
       if (!keep) {
         const last = msgs[msgs.length - 1];
         if (last) this.expanded.add(last.id);
+        // Lo que queda por leer también se abre: es a lo que has venido.
+        for (const m of msgs) {
+          if (m.flags.seen || m.flags.draft) continue;
+          this.expanded.add(m.id);
+          this.fresh.add(m.id);
+        }
         // Abrir un hilo no leído lo marca como leído.
         if (settings.values.markRead && msgs.some((m) => !m.flags.seen)) void this.setSeen(t, true);
       }

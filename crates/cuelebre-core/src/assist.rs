@@ -50,15 +50,54 @@ pub struct UsageRow {
     pub cost_micros: Option<i64>,
 }
 
+/// Lo que sostiene una persona en un hilo, con el mensaje en que se apoya.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Voice {
+    pub message_id: i64,
+    pub name: String,
+    pub email: String,
+    pub text: String,
+}
+
+/// Las piezas de un resumen, para enseñarlas por separado.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryParts {
+    /// De qué va la conversación y en qué punto está.
+    pub lede: String,
+    /// Lo que se espera del usuario, si hay algo.
+    pub yours: Option<String>,
+    /// Lo que dice cada uno, si sostienen cosas distintas.
+    #[serde(default)]
+    pub voices: Vec<Voice>,
+    #[serde(default)]
+    pub facts: Vec<Fact>,
+}
+
+impl SummaryParts {
+    /// El resumen en texto corrido, para quien no enseña las piezas.
+    pub fn plain(&self) -> String {
+        match &self.yours {
+            Some(yours) => format!("{}\nPendiente: {yours}", self.lede),
+            None => self.lede.clone(),
+        }
+    }
+}
+
 /// Un resumen guardado.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Summary {
     pub text: String,
+    /// Las piezas, si el modelo las dio por separado.
+    pub parts: Option<SummaryParts>,
     pub model: String,
     pub created_at: i64,
     /// Falso si desde que se hizo han llegado mensajes al hilo.
     pub current: bool,
+    /// El hilo ha cambiado y lo último es del usuario: lo que tenía pendiente ya no se enseña.
+    pub answered: bool,
 }
 
 /// Qué clase de correo es.
@@ -278,21 +317,53 @@ impl Store {
     /// El resumen guardado de un hilo, valga todavía o no.
     pub fn summary(&self, thread_id: i64) -> Result<Option<Summary>> {
         let fingerprint = self.thread_fingerprint(thread_id)?;
-        Ok(self
+        let summary = self
             .conn
             .query_row(
-                "SELECT text, model, created_at, fingerprint FROM ai_summary WHERE thread_id = ?1",
+                "SELECT text, model, created_at, fingerprint, parts FROM ai_summary
+                 WHERE thread_id = ?1",
                 [thread_id],
                 |row| {
                     Ok(Summary {
                         text: row.get(0)?,
+                        parts: row
+                            .get::<_, Option<String>>(4)?
+                            .and_then(|parts| serde_json::from_str(&parts).ok()),
                         model: row.get(1)?,
                         created_at: row.get(2)?,
                         current: row.get::<_, String>(3)? == fingerprint,
+                        answered: false,
                     })
                 },
             )
-            .optional()?)
+            .optional()?;
+        let Some(mut summary) = summary else {
+            return Ok(None);
+        };
+        if !summary.current {
+            summary.answered = self.last_is_mine(thread_id)?;
+        }
+        Ok(Some(summary))
+    }
+
+    /// Si el último mensaje del hilo lo ha escrito el dueño de la cuenta.
+    fn last_is_mine(&self, thread_id: i64) -> Result<bool> {
+        let last: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT m.from_json, a.email FROM message m JOIN account a ON a.id = m.account_id
+                 WHERE m.thread_id = ?1 AND m.draft = 0
+                 ORDER BY coalesce(m.date, m.internal_date, 0) DESC, m.id DESC LIMIT 1",
+                [thread_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(last.is_some_and(|(from, email)| {
+            serde_json::from_str::<Vec<Address>>(&from)
+                .unwrap_or_default()
+                .iter()
+                .any(|address| address.email.eq_ignore_ascii_case(&email))
+        }))
     }
 
     /// Guarda el resumen de un hilo tal como está ahora.
@@ -302,12 +373,16 @@ impl Store {
         fingerprint: &str,
         model: &str,
         text: &str,
+        parts: Option<&SummaryParts>,
     ) -> Result<()> {
+        let parts = parts.map(serde_json::to_string).transpose()?;
         self.conn.execute(
-            "INSERT INTO ai_summary (thread_id, fingerprint, model, text) VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO ai_summary (thread_id, fingerprint, model, text, parts)
+             VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (thread_id) DO UPDATE SET fingerprint = excluded.fingerprint,
-                 model = excluded.model, text = excluded.text, created_at = unixepoch()",
-            params![thread_id, fingerprint, model, text],
+                 model = excluded.model, text = excluded.text, parts = excluded.parts,
+                 created_at = unixepoch()",
+            params![thread_id, fingerprint, model, text, parts],
         )?;
         Ok(())
     }
@@ -457,7 +532,7 @@ mod tests {
 
         let before = store.thread_fingerprint(thread).unwrap();
         store
-            .save_summary(thread, &before, "modelo", "Piden fecha.")
+            .save_summary(thread, &before, "modelo", "Piden fecha.", None)
             .unwrap();
         let saved = store.summary(thread).unwrap().unwrap();
         assert_eq!(
@@ -502,7 +577,53 @@ mod tests {
         assert!(text.contains("Te añado al hilo.") && text.contains("entregar el día 20"));
         // Con un mensaje más, el resumen sigue ahí pero ya no está al día.
         assert_ne!(store.thread_fingerprint(thread).unwrap(), before);
-        assert!(!store.summary(thread).unwrap().unwrap().current);
+        let aged = store.summary(thread).unwrap().unwrap();
+        assert!(!aged.current);
+        // Lo último es de Luis, no de Ana: lo pendiente sigue en pie.
+        assert!(!aged.answered);
+    }
+
+    #[test]
+    fn the_parts_of_a_summary_are_kept_and_what_was_pending_ends_with_a_reply() {
+        let (mut store, inbox, sent) = store();
+        add(&mut store, inbox, 1, "m1", None, "¿Os va bien el día 12?");
+        let thread = only_thread(&store);
+        let parts = SummaryParts {
+            lede: "Luis propone el día 12.".to_owned(),
+            yours: Some("confirmar la fecha.".to_owned()),
+            voices: Vec::new(),
+            facts: vec![Fact {
+                label: "Fecha".to_owned(),
+                value: "día 12".to_owned(),
+            }],
+        };
+        assert_eq!(
+            parts.plain(),
+            "Luis propone el día 12.\nPendiente: confirmar la fecha."
+        );
+        let fingerprint = store.thread_fingerprint(thread).unwrap();
+        store
+            .save_summary(thread, &fingerprint, "modelo", &parts.plain(), Some(&parts))
+            .unwrap();
+        let saved = store.summary(thread).unwrap().unwrap();
+        assert_eq!(saved.parts.as_ref(), Some(&parts));
+        assert!(saved.current && !saved.answered);
+
+        // Ana contesta: el resumen envejece y lo suyo se da por hecho.
+        let raw = "From: Ana <ana@cuelebre.test>\r\nTo: luis@proveedor.example\r\n\
+                   Subject: Re: Plazos\r\nDate: Tue, 03 Mar 2026 10:00:00 +0000\r\n\
+                   Message-ID: <m2@x>\r\nIn-Reply-To: <m1@x>\r\nReferences: <m1@x>\r\n\r\nSí.\r\n";
+        let parsed = mime::parse(A, raw.as_bytes()).unwrap();
+        let state = RemoteState {
+            uid: 1,
+            size: 100,
+            ..RemoteState::default()
+        };
+        store
+            .upsert_message(A, sent, &state, &parsed, true)
+            .unwrap();
+        let after = store.summary(thread).unwrap().unwrap();
+        assert!(!after.current && after.answered);
     }
 
     #[test]

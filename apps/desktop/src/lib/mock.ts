@@ -447,6 +447,14 @@ export function mockBackend(): Backend {
       params,
       accountIds: () => accounts.map((a) => a.id),
       subjectOf: (threadId) => threadOf(threadId)?.subject ?? null,
+      sendersOf: (threadId) =>
+        msgs
+          .filter((m) => m.threadId === threadId && !m.flags.draft)
+          .sort((a, b) => (a.date ?? 0) - (b.date ?? 0))
+          .flatMap((m) => {
+            const from = m.from[0];
+            return from ? [{ messageId: m.id, name: from.name ?? from.email, email: from.email, self: accounts.some((a) => a.email === from.email) }] : [];
+          }),
       firstThreads: () => [...new Set(msgs.filter((m) => roleOf(m.folderId) === 'inbox').map((m) => m.threadId))].slice(0, 2).map((id) => ({ id, subject: threadOf(id)?.subject ?? '' })),
     }),
     async listAccounts() {

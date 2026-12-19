@@ -249,6 +249,23 @@ code {
   font-size: 18px;
 }
 
+/* Cada persona de un hilo lleva su color (--h, el tono): el mismo en la lectura, en la bandeja y en la línea
+   temporal. Todos con la misma luz y la misma viveza, para que ninguno pese más que otro. */
+.pc {
+  --pbg: oklch(0.935 0.04 var(--h));
+  --pfg: oklch(0.43 0.12 var(--h));
+  --pln: oklch(0.72 0.1 var(--h));
+}
+:root[data-theme='dark'] .pc {
+  --pbg: oklch(0.34 0.055 var(--h));
+  --pfg: oklch(0.87 0.085 var(--h));
+  --pln: oklch(0.62 0.1 var(--h));
+}
+.pc .av {
+  background: var(--pbg);
+  color: var(--pfg);
+}
+
 /* Punto de color de cada cuenta */
 .acc-dot {
   width: 8px;
