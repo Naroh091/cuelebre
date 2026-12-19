@@ -703,6 +703,75 @@ table.tasks tr:first-child>*{border-top:0;color:var(--mut);font-size:12.5px}
 .dstack .dchip.more{padding:0 7px}
 :root[data-density="compacta"] .dstack{gap:1px}
 :root[data-density="compacta"] .dstack>div{height:20px}
+
+/* ---------- Diciembre: al día con la aplicación ---------- */
+:root{--serif:var(--ui);--bgp:#F9FAFC;--lift:0 1px 2px rgba(23,26,38,.05),0 12px 32px rgba(35,30,110,.10)}
+[data-theme="dark"]{--bgp:#1C202C;--lift:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.4)}
+.tab.on,.panel{background:var(--bgp)}
+.panel{box-shadow:var(--lift)}
+.reader{box-shadow:-1px 0 0 var(--line2)}
+.row.unread .from,.row.unread .subj{font-weight:600}
+.rail .acch{font-weight:600;margin-top:10px}
+.rail .sub{padding-left:14px}
+.rhead{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:12px 14px 2px 22px;flex:none}
+.rhead h1{font:600 20px/1.25 var(--ui);flex:1 1 230px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rhead .ract{display:flex;align-items:center;gap:2px;margin-left:auto}
+.rhead .sep{width:1px;height:18px;background:var(--line);margin:0 5px}
+.rbody{padding-top:6px;padding-bottom:76px}
+.list{padding-bottom:64px}
+.aicard h3 .of{font-weight:400;color:var(--mut)}
+.msg .mh .av{width:34px;height:34px}
+.menu hr{border:0;border-top:1px solid var(--line2);margin:4px 6px}
+.menu button kbd{margin-left:auto;border:0;background:none;color:var(--mut);font-weight:500;padding:0 0 0 18px}
+
+/* Barra de la propuesta: no es parte de la aplicación */
+.prop{position:fixed;left:50%;bottom:36px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 14px;border-radius:999px;background:var(--ink);color:var(--bg2);box-shadow:var(--shadow2);font-size:12.5px;white-space:nowrap}
+.prop .seg{background:rgba(127,127,127,.28)}
+.prop .seg button{color:inherit;opacity:.8}
+.prop .seg button[aria-pressed="true"]{background:var(--bg2);color:var(--ink);opacity:1}
+
+/* A · Línea temporal en la lectura */
+.tl{margin-top:4px}
+.tm,.tday,.tnew{position:relative}
+.tm::before,.tday::before,.tnew::before{content:"";position:absolute;left:16px;top:0;bottom:0;width:2px;background:var(--line)}
+.tl>:first-child::before{top:50%}
+.tl>.tm:last-child::before{bottom:auto;height:22px}
+.tm{display:grid;grid-template-columns:34px minmax(0,1fr);gap:0 12px;padding:8px 0}
+.tn{position:relative;z-index:1}
+.tn .av{width:34px;height:34px;margin:0;box-shadow:0 0 0 4px var(--bg2)}
+.tmh{display:flex;align-items:baseline;gap:8px;width:100%;text-align:left;padding:1px 5px;margin-left:-5px;min-width:0}
+.tmh b{font-weight:600;white-space:nowrap}
+.tmh time,.tmh .to{color:var(--mut);font-size:12px;white-space:nowrap}
+.tmh .to{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tmh svg{align-self:center;color:var(--mut);width:14px;height:14px}
+.tmp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:left;color:var(--ink2);line-height:1.5;padding:0 5px;margin-left:-5px;width:100%;border-radius:var(--r1)}
+.tm:not(.on) .tc:hover .tmp,.tm:not(.on) .tc:hover .tmh b{color:var(--acc-text)}
+.tm .mb{padding:6px 0 4px;max-width:68ch}
+.tm.new .tmh b::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--acc);margin-left:6px;vertical-align:middle}
+.tday{display:flex;align-items:center;gap:10px;padding:12px 0 6px 46px;color:var(--mut);font-size:12px;font-weight:600}
+.tday i{position:absolute;left:12px;top:50%;margin-top:0;width:10px;height:10px;border-radius:50%;background:var(--bg2);border:2px solid var(--line);z-index:1}
+.tday::after{content:"";flex:1;height:1px;background:var(--line2)}
+.tnew{display:flex;align-items:center;gap:8px;padding:6px 0 2px 46px;color:var(--acc-text);font-size:12px;font-weight:600}
+.tnew::after{content:"";flex:1;height:1px;background:var(--acc);order:-1}
+
+/* B · Línea temporal en la lista, bajo la fila abierta */
+.row.sel.has{border-radius:8px 8px 0 0}
+.rtl{background:var(--acc-soft);border-radius:0 0 8px 8px;padding:0 6px 6px 11px;margin-bottom:2px}
+.rti{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:0 11px;align-items:center;width:100%;text-align:left;padding:5px 6px 5px 0;border-radius:6px;position:relative;font-size:12.5px}
+.rti::before{content:"";position:absolute;left:10px;top:0;bottom:0;width:2px;background:var(--line)}
+.rti:first-child::before{top:-8px}
+.rti:last-child::before{bottom:50%}
+.rti .av{position:relative;z-index:1;margin:0;border:0;background:var(--bg2);color:var(--acc-text);box-shadow:0 0 0 3px var(--acc-soft)}
+.rti .x{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
+.rti .x b{font-weight:600;color:var(--ink);margin-right:5px}
+.rti time{color:var(--mut);font-size:11.5px;white-space:nowrap}
+.rti:hover{background:color-mix(in srgb,var(--bg2) 55%,transparent)}
+.rti[aria-current="true"]{background:var(--bg2);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.rti[aria-current="true"] .av{box-shadow:0 0 0 3px var(--bg2);background:var(--acc-soft)}
+.rti.new .x b::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--acc);margin-right:5px;vertical-align:middle}
+.msg.pick{animation:pick 1.2s ease}
+@keyframes pick{from{background:var(--acc-soft)}to{background:transparent}}
+@media (prefers-reduced-motion:reduce){.msg.pick{animation:none}}
 </style>
 </head>
 <body>
@@ -895,7 +964,7 @@ const TASKS={resumen:'Resúmenes y respuestas sugeridas',clasif:'Clasificar y pr
 
 const S={theme:'light',look:null,preview:null,
  tabs:[{id:'inbox'},{id:'v:paquetes'},{id:'v:semana'},{id:'v:tablero'}],tab:'inbox',
- acc:'all',filter:'inbox',sel:'lanz',checked:new Set(),open:{},imgs:new Set(),prio:true,sumHide:new Set(),
+ acc:'all',filter:'inbox',sel:'lanz',tl:({'#lista':'lista','#ahora':'no'})[location.hash]||'lectura',newAt:{lanz:3},pick:{},checked:new Set(),open:{},imgs:new Set(),prio:true,sumHide:new Set(),
  dockOpen:innerWidth>=1280,dock:'asistente',offline:false,syncing:false,
  tasks:{resumen:'ollama',clasif:'ollama',datos:'ollama',busca:'ollama',redac:'anthropic',asist:'anthropic'},
  chat:[],contact:'bea',sq:{mode:'buscar',f:new Set()},rsvp:null,
@@ -932,7 +1001,7 @@ function toast(msg,undo){clearTimeout(toastT);$('#toast')?.remove();const d=docu
 let menuEl=null,menuAnchor=null;
 function closeMenu(){if(menuEl){menuEl.remove();menuEl=null;menuAnchor?.focus?.();menuAnchor=null;}}
 function openMenu(anchor,items,title){closeMenu();const m=document.createElement('div');m.className='menu';m.setAttribute('role','menu');if(title)m.innerHTML=`<div class="mt">${title}</div>`;
- items.forEach(it=>{const b=document.createElement('button');b.setAttribute('role',it.on===undefined?'menuitem':'menuitemcheckbox');if(it.on!==undefined)b.setAttribute('aria-checked',!!it.on);b.innerHTML=(it.on!==undefined?(it.on?ic('check'):'<span style="width:16px"></span>'):it.i?ic(it.i):'')+`<span>${esc(it.l)}</span>`;b.onclick=()=>{menuEl.remove();menuEl=null;menuAnchor=null;it.run();};m.append(b);});
+ items.forEach(it=>{if(it.sep){m.append(document.createElement('hr'));return;}const b=document.createElement('button');b.setAttribute('role',it.on===undefined?'menuitem':'menuitemcheckbox');if(it.on!==undefined)b.setAttribute('aria-checked',!!it.on);b.innerHTML=(it.on!==undefined?(it.on?ic('check'):'<span style="width:16px"></span>'):it.i?ic(it.i):'')+`<span>${esc(it.l)}</span>`+(it.k?`<kbd>${it.k}</kbd>`:'');b.onclick=()=>{menuEl.remove();menuEl=null;menuAnchor=null;it.run();};m.append(b);});
  document.body.append(m);const r=anchor.getBoundingClientRect(),mw=m.offsetWidth,mh=m.offsetHeight;
  m.style.left=Math.max(8,Math.min(r.left,innerWidth-mw-8))+'px';m.style.top=(r.bottom+mh+6>innerHeight?Math.max(8,r.top-mh-4):r.bottom+4)+'px';
  menuEl=m;menuAnchor=anchor;m.querySelector('button').focus();
@@ -1115,15 +1184,16 @@ function ordered(){const v=visible().filter(c=>!S.onlyUnread||c.unread||c.id===S
  return [['alta','Importante'],['normal','Lo demás'],['baja','Boletines y avisos']].map(([k,t])=>({t,items:v.filter(c=>c.prio===k)})).filter(g=>g.items.length);}
 function flat(){return ordered().flatMap(g=>g.items);}
 function renderRail(){
- const nav=(f,extra='')=>{const [t,i]=FILTERS[f];const n=count(f);return `<button class="nav" data-act="filter" data-f="${f}" aria-current="${S.tab==='inbox'&&S.filter===f}">${ic(i)}<span>${t}</span>${n&&['inbox','unread','snoozed','drafts','scheduled'].includes(f)?`<span class="n">${f==='inbox'?count('unread'):n}</span>`:''}</button>`;};
+ const cnt=(a,f)=>{const k=S.acc;S.acc=a;const n=count(f);S.acc=k;return n;};
+ const AF={inbox:'Bandeja de entrada',star:'Destacados',snoozed:'Pospuestos',drafts:'Borradores',sent:'Enviados',scheduled:'Programados',archive:'Archivo',trash:'Papelera'};
+ const sub=(a,f)=>{const n=cnt(a,f==='inbox'?'unread':f);if(!cnt(a,f)&&['star','snoozed','scheduled'].includes(f))return '';
+  return `<button class="nav sub" data-act="accfilter" data-a="${a}" data-f="${f}" aria-current="${S.tab==='inbox'&&S.acc===a&&S.filter===f}">${ic(FILTERS[f][1])}<span>${AF[f]}</span>${n&&['inbox','snoozed','drafts','scheduled'].includes(f)?`<span class="n">${n}</span>`:''}</button>`;};
  const tabnav=(id,t,i,n='')=>`<button class="nav" data-act="tab" data-id="${id}" aria-current="${S.tab===id}">${ic(i)}<span>${t}</span>${n}</button>`;
+ const un=cnt('all','unread');
  $('#rail').innerHTML=`
- <button class="btn pri compose" data-act="compose">${ic('draft')} Redactar <kbd style="background:transparent;border-color:rgba(255,255,255,.4);color:inherit">C</kbd></button>
- <button class="nav" data-act="acc" data-a="all" aria-current="${S.acc==='all'}">${ic('inbox')}<span>Todas las cuentas</span></button>
- <button class="nav" data-act="acc" data-a="c" aria-current="${S.acc==='c'}"><i class="acc-dot acc-c" style="margin:0 4px"></i><span>ana@cuelebre.test</span></button>
- <button class="nav" data-act="acc" data-a="e" aria-current="${S.acc==='e'}"><i class="acc-dot acc-e" style="margin:0 4px"></i><span>ana@estudio.example</span></button>
- <h2>Correo</h2>${['inbox','unread','star','snoozed','drafts','sent','scheduled'].map(f=>nav(f)).join('')}
- <h2>Carpetas</h2>${nav('archive')}${nav('trash')}
+ <button class="btn pri compose" data-act="compose">${ic('draft')} Redactar <kbd style="background:transparent;border-color:rgba(255,255,255,.4);color:inherit">⌘N</kbd></button>
+ <button class="nav" data-act="accfilter" data-a="all" data-f="inbox" aria-current="${S.tab==='inbox'&&S.acc==='all'&&!S.filter.startsWith('l:')}">${ic('inbox')}<span>Todas las cuentas</span>${un?`<span class="n">${un}</span>`:''}</button>
+ ${Object.keys(ACC).map(a=>`<button class="nav acch" data-act="accfilter" data-a="${a}" data-f="inbox"><i class="acc-dot acc-${a}" style="margin:0 4px"></i><span>${ACC[a].e}</span></button>${Object.keys(AF).map(f=>sub(a,f)).join('')}`).join('')}
  <h2>Etiquetas</h2>${Object.entries(LABELS).map(([l,col])=>`<button class="nav" data-act="filter" data-f="l:${l}" aria-current="${S.tab==='inbox'&&S.filter==='l:'+l}"><i class="lab" style="background:${col}"></i><span>${l}</span></button>`).join('')}
  <h2>Views <button class="ib" style="width:20px;height:20px" data-act="newview" aria-label="Crear una View nueva" title="Crear una View">${ic('plus')}</button></h2>
  ${Object.entries(VIEWS).map(([k,v])=>tabnav('v:'+k,v.t,v.i)).join('')}
@@ -1161,16 +1231,25 @@ function renderList(){
   <button class="ib" data-act="b-label" aria-label="Etiquetar las seleccionadas" title="Etiquetar">${ic('tag')}</button>
   <button class="btn sm ghost" data-act="b-clear">Cancelar</button>`;
  const row=c=>{const s=sender(c),st=c.snoozed||c.sched,out=c.folder==='sent'||c.folder==='drafts'||c.folder==='scheduled';
-  return `<div class="row ${c.unread?'unread':''} ${c.id===S.sel?'sel':''} ${S.checked.has(c.id)?'chk':''}" role="option" aria-selected="${c.id===S.sel}" tabindex="${c.id===S.sel?0:-1}" data-act="open" data-id="${c.id}" aria-label="${esc(s.n)}, ${esc(c.subj)}${c.unread?', no leído':''}${c.star?', destacado':''}${c.att?', con adjunto':''}${c.labels.length?', etiquetas '+c.labels.join(' y '):''}${st?', '+esc(st):''}, cuenta ${ACC[c.acc].e}">
+  const has=S.tl==='lista'&&c.id===S.sel&&c.msgs.length>1;
+  return `<div class="row ${has?'has':''} ${c.unread?'unread':''} ${c.id===S.sel?'sel':''} ${S.checked.has(c.id)?'chk':''}" role="option" aria-selected="${c.id===S.sel}" tabindex="${c.id===S.sel?0:-1}" data-act="open" data-id="${c.id}" aria-label="${esc(s.n)}, ${esc(c.subj)}${c.unread?', no leído':''}${c.star?', destacado':''}${c.att?', con adjunto':''}${c.labels.length?', etiquetas '+c.labels.join(' y '):''}${st?', '+esc(st):''}, cuenta ${ACC[c.acc].e}">
    <span class="gut">${s.k?av(s):`<span class="av sq" aria-hidden="true">${ic(AUTOIC[c.id]||'mail')}</span>`}<input type="checkbox" data-act="check" data-id="${c.id}" ${S.checked.has(c.id)?'checked':''} aria-label="Seleccionar ${esc(c.subj)}" tabindex="-1"></span>
    <div style="min-width:0"><div class="r1"><span class="from">${c.unread?'<i class="ud"></i>':''}${esc(out?'Para: '+c.msgs[0].to:s.n)}</span>${c.count>1?`<span class="cnt" title="${c.count} mensajes en el hilo">${c.count}</span>`:''}<time>${c.time}</time></div>
    <div class="subj">${esc(c.subj)}</div>
-   <div class="r3"><span class="snip ${st?'st':''}">${esc(st||c.snip)}</span><span class="marks">${c.labels.map(l=>`<i class="ld" style="background:${LABELS[l]}" title="Etiqueta ${l}"></i>`).join('')}${c.att?`<span title="Con adjunto">${ic('clip')}</span>`:''}<i class="acc-dot acc-${c.acc}" title="Cuenta ${ACC[c.acc].e}"></i><button class="starb" data-act="star" data-id="${c.id}" aria-pressed="${!!c.star}" aria-label="${c.star?'Quitar de destacados':'Destacar'}" title="${c.star?'Quitar de destacados':'Destacar'}" tabindex="-1">${ic('star')}</button></span></div></div></div>`;};
+   <div class="r3"><span class="snip ${st?'st':''}">${esc(st||c.snip)}</span><span class="marks">${c.labels.map(l=>`<i class="ld" style="background:${LABELS[l]}" title="Etiqueta ${l}"></i>`).join('')}${c.att?`<span title="Con adjunto">${ic('clip')}</span>`:''}<i class="acc-dot acc-${c.acc}" title="Cuenta ${ACC[c.acc].e}"></i><button class="starb" data-act="star" data-id="${c.id}" aria-pressed="${!!c.star}" aria-label="${c.star?'Quitar de destacados':'Destacar'}" title="${c.star?'Quitar de destacados':'Destacar'}" tabindex="-1">${ic('star')}</button></span></div></div></div>`+(has?listLine(c):'');};
  $('#list').innerHTML=all.length?groups.map((g,gi)=>(g.t?`<div class="grp" role="presentation">${g.t}<span>${g.items.length}</span>${gi===0?prov('clasif'):''}</div>`:'')+g.items.map(row).join('')).join(''):
   `<div class="empty"><p><b>Aquí no hay nada.</b></p><p>Cuando llegue correo a esta vista, lo verás aquí.</p></div>`;
 }
+function dayOf(t){const d=t.includes(',')?t.split(',')[0]:t,W={Lun:'Lunes',Mar:'Martes',Mié:'Miércoles',Jue:'Jueves',Vie:'Viernes',Sáb:'Sábado',Dom:'Domingo'},m=d.match(/^(\S+) (\d+)$/);
+ return d==='Hoy'?'Hoy, lunes 14 de diciembre':d==='Ayer'?'Ayer, domingo 13 de diciembre':m&&W[m[1]]?`${W[m[1]]} ${m[2]} de diciembre`:d;}
+function hourOf(t){return t.includes(',')?t.split(',')[1].trim():t;}
+function curMsg(c){return S.pick[c.id]??c.msgs.length-1;}
+/* B: los mensajes del hilo abierto, del más reciente al más antiguo, como el resto de la lista. */
+function listLine(c){const at=S.newAt[c.id]??Infinity,cm=curMsg(c);
+ return `<div class="rtl" role="group" aria-label="Mensajes de esta conversación, del más reciente al más antiguo">${c.msgs.map((m,i)=>{const w=who(m,c);
+  return `<button class="rti ${i>=at?'new':''}" data-act="pickmsg" data-i="${i}" aria-current="${i===cm}" aria-label="${esc(w.n)}, ${esc(m.t)}${i>=at?', sin leer':''}. Ver este mensaje">${av(w,'sm')}<span class="x"><b>${esc(w.n.split(' ')[0])}</b>${esc(strip(m.b).slice(0,90))}</span><time>${esc(m.t.startsWith('Hoy')?hourOf(m.t):m.t.split(',')[0])}</time></button>`;}).reverse().join('')}</div>`;}
 function focusRow(){const r=$('#list .row.sel');if(r){r.focus({preventScroll:true});r.scrollIntoView({block:'nearest'});}}
-function select(id,focus){S.sel=id;const c=byId(id);if(c)c.unread=0;if(c){const s=sender(c);if(s.k)S.contact=s.k;}renderRail();renderList();renderReader();renderDock();renderDay();if(focus)focusRow();}
+function select(id,focus){S.sel=id;const c=byId(id);if(c&&c.unread)S.newAt[id]=c.msgs.length-1;if(c)c.unread=0;if(c){const s=sender(c);if(s.k)S.contact=s.k;}renderRail();renderList();renderReader();renderDock();renderDay();if(focus)focusRow();$('.tl .tnew, .tl>.tm:last-child')?.scrollIntoView({block:'center'});}
 
 /* ---------- Lectura ---------- */
 function renderReader(){
@@ -1179,18 +1258,32 @@ function renderReader(){
  const open=S.open[c.id]||(S.open[c.id]=new Set([c.msgs.length-1]));
  const tb=(act,i,l,k)=>`<button class="ib" data-act="${act}" aria-label="${l}" title="${l}${k?' ('+k+')':''}">${ic(i)}</button>`;
  const showSum=c.sum&&!S.sumHide.has(c.id);
- el.innerHTML=`<div class="rtools">
-  <button class="btn sm pri" data-act="reply">${ic('reply')} Responder</button>
-  ${tb('replyall','replyall','Responder a todos','A')}${tb('forward','forward','Reenviar','F')}<span class="sep"></span>
-  ${tb('archive','archive','Archivar','E')}${tb('trash','trash','Enviar a la papelera','#')}${tb('snooze','clock','Posponer','H')}${tb('moveto','move','Mover a una carpeta','V')}${tb('label','tag','Etiquetar','L')}${tb('unread','mail','Marcar como no leído','U')}
-  <span class="sp"></span>
-  ${c.sum?`<button class="ib" data-act="sumtoggle" aria-pressed="${!!showSum}" aria-label="Mostrar u ocultar el resumen del hilo" title="Resumen del hilo">${ic('spark')}</button>`:''}
-  <button class="ib" data-act="persona" aria-label="Ver la ficha de la persona" title="Ficha de la persona">${ic('user')}</button></div>
+ const msgCard=i=>{const m=c.msgs[i],w=who(m,c),o=open.has(i);return `<section class="msg" data-i="${i}">
+   <button class="mh" data-act="togglemsg" data-i="${i}" aria-expanded="${o}">${av(w)}<span class="mm"><span class="who">${esc(w.n)}</span> <span style="color:var(--mut);font-size:12.5px">${o?esc(w.e):''}</span><br><span class="to">${o?'Para: '+esc(m.to):esc(strip(m.b).slice(0,110))}</span></span>${m.att?ic('clip'):''}<time>${m.t}</time></button>
+   ${o?`<div class="mb">${msgBody(m,w)}</div>`:''}
+  </section>`;};
+ const msgBody=(m,w)=>`${S.imgs.has(c.id)?m.b.replace(/<div class="imgph" data-img>[^<]*<\/div>/,'<div class="imgph on">'+esc(w.n)+'</div>'):m.b}
+    ${m.att?`<div class="atts">${m.att.map(([n,s])=>`<button class="att" data-act="att" data-n="${esc(n)}"><span class="ext">${n.split('.').pop().toUpperCase()}</span><span>${esc(n)}<small>${s}</small></span></button>`).join('')}</div>`:''}`;
+ /* Como ahora: el último mensaje arriba y abierto, los anteriores plegados debajo. */
+ const cards=()=>c.msgs.map((_,i)=>i).reverse().map(msgCard).join('');
+ /* A: el hilo como una conversación, de arriba abajo, con los días y lo que queda por leer marcados. */
+ const line=()=>{const at=S.newAt[c.id]??Infinity;let day='';
+  return `<div class="tl" role="list" aria-label="Mensajes del hilo, del más antiguo al más reciente">${c.msgs.map((m,i)=>{const w=who(m,c),o=open.has(i),d=dayOf(m.t),nd=d!==day;day=d;
+   return `${nd?`<div class="tday" role="presentation"><i></i><span>${esc(d)}</span></div>`:''}${i===at&&i>0?`<div class="tnew" role="presentation"><span>Sin leer</span></div>`:''}
+   <section class="tm ${o?'on':''} ${i>=at?'new':''}" role="listitem" data-i="${i}"><span class="tn">${av(w)}</span>
+    <div class="tc"><button class="tmh" data-act="togglemsg" data-i="${i}" aria-expanded="${o}"><b>${esc(w.n)}</b><time>${esc(hourOf(m.t))}</time>${m.att?ic('clip'):''}${o?`<span class="to">para ${esc(m.to)}</span>`:''}</button>
+    ${o?`<div class="mb">${msgBody(m,w)}</div>`:`<button class="tmp" data-act="togglemsg" data-i="${i}" tabindex="-1" aria-hidden="true">${esc(strip(m.b).slice(0,220))}</button>`}</div></section>`;}).join('')}</div>`;};
+ const many=c.msgs.length>1;
+ el.innerHTML=`<div class="rhead"><h1 title="${esc(c.subj)}">${esc(c.subj)}</h1><div class="ract">
+  ${tb('archive','archive','Archivar','E')}${tb('trash','trash','Eliminar','⌫')}${tb('snooze','clock','Posponer','H')}${tb('moveto','move','Mover a una carpeta','V')}${tb('label','tag','Etiquetar','L')}
+  ${c.sum?`<button class="ib" data-act="sumtoggle" aria-pressed="${!!showSum}" aria-label="Mostrar u ocultar el resumen de la conversación" title="Resumen de la conversación">${ic('spark')}</button>`:''}
+  <button class="ib" data-act="persona" aria-label="Ver la ficha de la persona" title="Ficha de la persona">${ic('user')}</button>
+  <span class="sep"></span>${tb('forward','forward','Reenviar','F')}${tb('replyall','replyall','Responder a todos','⇧⌘R')}
+  <button class="btn sm pri" data-act="reply" style="margin-left:6px">${ic('reply')} Responder</button></div></div>
  <div class="rbody scroll">
-  <h1 class="rsubj">${esc(c.subj)}</h1>
   <div class="chips"><span class="chip"><i class="acc-dot acc-${c.acc}"></i>${ACC[c.acc].e}</span>${c.labels.map(l=>`<span class="chip"><i class="lab" style="background:${LABELS[l]};width:8px;height:8px;border-radius:2px"></i>${l}</span>`).join('')}${c.snoozed?`<span class="tagc snz">${ic('clock')}${esc(c.snoozed)}</span>`:''}${c.sched?`<span class="tagc snz">${ic('cal')}${esc(c.sched)}</span>`:''}</div>
   ${showSum||c.ext?`<section class="aicard" aria-label="Resumen y datos sacados por la IA">
-   ${showSum?`<h3>${ic('spark')} Resumen del hilo ${prov('resumen')}</h3><p>${esc(c.sum)}</p>`:`<h3>${ic('spark')} Datos del mensaje ${prov('datos')}</h3>`}
+   ${showSum?`<h3>${ic('spark')} Resumen${many?` <span class="of">de los ${c.msgs.length} mensajes</span>`:''} ${prov('resumen')}</h3><p>${esc(c.sum)}</p>`:`<h3>${ic('spark')} Datos del mensaje ${prov('datos')}</h3>`}
    ${c.ext?`<div class="facts">${c.ext.map(([k,v])=>`<span class="fact"><span>${k}</span><b>${v}</b></span>`).join('')}</div>`:''}
    <div class="foot">${c.id==='paq'?'<button class="btn sm ghost" data-act="tab" data-id="v:paquetes">Ver en Paquetes</button>':''}</div>
   </section>`:''}
@@ -1198,11 +1291,7 @@ function renderReader(){
   ${c.img&&!S.imgs.has(c.id)?`<div class="note warn">${ic('shield')}<span>Imágenes remotas bloqueadas para que el remitente no sepa que lo has abierto.</span><button class="btn sm" data-act="loadimg">Cargar imágenes</button></div>`:''}
   ${c.invite?`<div class="invite"><div class="day">dic<b>17</b></div><div class="x"><b>Revisión de diseño</b><br><span style="color:var(--mut)">Jueves, de 10:00 a 11:00. Sala grande y videollamada.</span></div>
    <div class="seg" role="group" aria-label="Tu respuesta a la invitación">${['Sí','Quizá','No'].map(r=>`<button data-act="rsvp" data-r="${r}" aria-pressed="${S.rsvp===r}">${r}</button>`).join('')}</div></div>`:''}
-  ${c.msgs.map((m,i)=>{const w=who(m,c),o=open.has(i);return `<section class="msg">
-   <button class="mh" data-act="togglemsg" data-i="${i}" aria-expanded="${o}">${av(w)}<span class="mm"><span class="who">${esc(w.n)}</span> <span style="color:var(--mut);font-size:12.5px">${o?esc('<'+w.e+'>'):''}</span><br><span class="to">${o?'Para: '+esc(m.to):esc(strip(m.b).slice(0,110))}</span></span>${m.att?ic('clip'):''}<time>${m.t}</time></button>
-   ${o?`<div class="mb">${S.imgs.has(c.id)?m.b.replace(/<div class="imgph" data-img>[^<]*<\/div>/,'<div class="imgph on">'+esc(w.n)+'</div>'):m.b}
-    ${m.att?`<div class="atts">${m.att.map(([n,s])=>`<button class="att" data-act="att" data-n="${esc(n)}"><span class="ext">${n.split('.').pop().toUpperCase()}</span><span>${esc(n)}<small>${s}</small></span></button>`).join('')}</div>`:''}</div>`:''}
-  </section>`;}).join('')}
+  ${many&&S.tl==='lectura'?line():cards()}
   ${c.replies?`<div class="sugg"><h3>${ic('spark')} Respuestas sugeridas ${prov('resumen')}</h3><div class="chips">${c.replies.map((r,i)=>`<button class="chip" data-act="sugg" data-i="${i}">${esc(r)}</button>`).join('')}</div></div>`:''}
  </div>`;
 }
@@ -1302,6 +1391,8 @@ function renderAll(){
  renderRail();renderTabs();const inbox=S.tab==='inbox';$('#split').hidden=!inbox;$('#page').hidden=inbox;
  if(inbox){renderList();renderReader();}else renderPage();
  renderDock();renderStatus();
+ let pb=$('#prop');if(!pb){pb=document.createElement('div');pb.id='prop';pb.className='prop';pb.setAttribute('role','group');pb.setAttribute('aria-label','Propuesta: cómo se ve un hilo de varios correos');document.body.append(pb);}
+ pb.innerHTML=`<span>Hilos de varios correos</span><span class="seg">${[['lectura','A · Línea en la lectura'],['lista','B · Línea en la lista'],['no','Como ahora']].map(([v,l])=>`<button data-act="settl" data-v="${v}" aria-pressed="${S.tl===v}">${l}</button>`).join('')}</span>`;
 }
 
 /* ---------- Búsqueda y preguntas ---------- */
@@ -1415,6 +1506,9 @@ const A={
  searchfrom(el){$('#q').value=P[el.dataset.k].n.split(' ')[0];S.sq.mode='buscar';$('#q').focus();renderSearch();},
  acc(el){S.acc=el.dataset.a;S.tab='inbox';S.checked.clear();renderAll();},
  filter(el){S.filter=el.dataset.f;S.tab='inbox';S.checked.clear();renderAll();},
+ accfilter(el){S.acc=el.dataset.a;S.filter=el.dataset.f;S.tab='inbox';S.checked.clear();renderAll();},
+ settl(el){S.tl=el.dataset.v;history.replaceState(null,'',({lista:'#lista',no:'#ahora'})[S.tl]||'#lectura');renderAll();},
+ pickmsg(el){const i=+el.dataset.i;S.pick[S.sel]=i;S.open[S.sel]=new Set([i]);renderList();renderReader();const m=$(`.msg[data-i="${i}"]`);if(m){m.classList.add('pick');m.scrollIntoView({block:'nearest'});}$(`.rti[data-i="${i}"]`)?.focus();},
  tab(el){openTab(el.dataset.id);},
  closetab(el){const i=S.tabs.findIndex(t=>t.id===el.dataset.id);S.tabs.splice(i,1);if(S.tab===el.dataset.id)S.tab=S.tabs[Math.max(0,i-1)].id;renderAll();},
  newview(){dialog(`<h2>Crear una View</h2><p>Describe con tus palabras lo que quieres ver. El asistente la monta con tu correo y la mantiene al día.</p><textarea id="nvt" aria-label="Descripción de la View" placeholder="Por ejemplo: las facturas que tengo pendientes, con su importe y su vencimiento"></textarea><div class="chips" style="margin-top:8px">${['Facturas pendientes con importe y vencimiento','Boletines de esta semana, resumidos','Hilos donde alguien espera mi respuesta'].map(x=>`<button class="chip" data-act="nvex">${x}</button>`).join('')}</div><div class="acts">${prov('asist')}<span style="flex:1"></span><button class="btn" data-act="closedlg">Cancelar</button><button class="btn pri" data-act="nvgo">Crear View</button></div>`);},
@@ -1444,7 +1538,7 @@ const A={
  moveto(el){openMenu(el,[['Bandeja','inbox'],['Archivo','archive'],['Papelera','trash']].map(([l,f])=>({l,i:'folder',run:()=>act(cur(),c=>{c.folder=f;c.snoozed=null;},'Movida a '+l)})),'Mover a');},
  sumtoggle(){const s=S.sumHide;s.has(S.sel)?s.delete(S.sel):s.add(S.sel);renderReader();},
  loadimg(){S.imgs.add(S.sel);renderReader();toast('Imágenes cargadas solo para este mensaje');},
- togglemsg(el){const o=S.open[S.sel],i=+el.dataset.i;o.has(i)?o.delete(i):o.add(i);renderReader();$(`.mh[data-i="${i}"]`)?.focus();},
+ togglemsg(el){const o=S.open[S.sel],i=+el.dataset.i;o.has(i)?o.delete(i):o.add(i);renderReader();$(`[data-act="togglemsg"][data-i="${i}"]`)?.focus();},
  att(el){toast('Abriendo «'+el.dataset.n+'»');},
  rsvp(el){S.rsvp=el.dataset.r;renderReader();toast('Respuesta enviada a Helena: '+el.dataset.r.toLowerCase());},
  sugg(el){const c=byId(S.sel),s=sender(c);composer({acc:c.acc,to:s.n+' <'+s.e+'>',subj:'Re: '+c.subj,body:'Hola, '+s.n.split(' ')[0]+':\n\n'+c.replies[+el.dataset.i]+'\n\nUn abrazo,\nAna'});},
@@ -1488,6 +1582,11 @@ const A={
  clater(el){openMenu(el,['Mañana a las 8:30','El lunes a las 9:00','Dentro de una semana','Elegir día y hora…'].map(l=>({l,i:'clock',run:()=>{S.scheduled++;renderStatus();closeComp('Programado: '+l.toLowerCase().replace('…',''));}})),'Enviar más tarde');},
  cremind(el){openMenu(el,['Si no responden en 2 días','Si no responden en una semana','No recordármelo'].map(l=>({l,run:()=>{$('#cremind span').textContent=l==='No recordármelo'?'Recordármelo si no responden':'Recordatorio: '+l.toLowerCase().replace('si no responden ','');}})),'Recordatorio');}
 };
+document.addEventListener('contextmenu',e=>{const r=e.target.closest('#list .row');if(!r)return;e.preventDefault();const id=r.dataset.id,c=byId(id);select(id);
+ const x=e.clientX,y=e.clientY,at={getBoundingClientRect:()=>({left:x,right:x,top:y,bottom:y}),contains:()=>false,focus(){focusRow();}};
+ openMenu(at,[{l:'Responder',i:'reply',k:'⌘R',run:()=>reply()},{l:'Responder a todos',i:'replyall',k:'⇧⌘R',run:()=>reply('all')},{l:'Reenviar',i:'forward',run:()=>reply('fwd')},{sep:1},
+  {l:'Marcar como no leído',i:'mail',k:'U',run:()=>A.unread()},{l:c.star?'Quitar de destacados':'Destacar',i:'star',k:'S',run:()=>A.star({dataset:{id}})},{sep:1},
+  {l:'Posponer…',i:'clock',k:'H',run:()=>snoozeMenu(at,[id])},{l:'Archivar',i:'archive',k:'E',run:()=>A.archive()},{l:'Mover a…',i:'move',run:()=>A.moveto(at)},{l:'Eliminar',i:'trash',k:'⌫',run:()=>A.trash()}]);});
 document.addEventListener('click',e=>{
  if(menuEl&&!menuEl.contains(e.target)){const a=menuAnchor;menuEl.remove();menuEl=null;menuAnchor=null;if(a&&a.contains(e.target))return;}
  if(!e.target.closest('#searchwrap'))closeSearch();
