@@ -741,13 +741,13 @@ table.tasks tr:first-child>*{border-top:0;color:var(--mut);font-size:12.5px}
 .dtick{position:absolute;left:-3px;width:9px;height:9px;margin-top:-4px;border-radius:50%;background:var(--bg2);border:2px solid var(--line);padding:0}
 .dtick:hover{border-color:var(--acc)}
 .dtick.new{border-color:var(--acc);background:var(--acc)}
+.dtick.cur{opacity:0}
 .dhandle{position:absolute;left:0;right:0;height:46px;padding-left:12px;display:flex;flex-direction:column;justify-content:center;line-height:1.3;cursor:grab;border-radius:0 var(--r1) var(--r1) 0;transition:top .12s ease}
 .dhandle::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:2px;background:var(--acc)}
 .dhandle b{color:var(--ink);font-size:13px;font-variant-numeric:tabular-nums}
 .dhandle span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dtl.drag .dhandle{cursor:grabbing;transition:none}
 .dnew{margin-top:6px;padding:2px 9px;border-radius:999px;background:var(--acc-soft);color:var(--acc-text);font-weight:600}
-.dnew:hover{background:var(--acc);color:var(--acc-ink)}
 .mnew{display:flex;align-items:center;gap:8px;padding:4px 0;color:var(--acc-text);font-size:12px;font-weight:600}
 .mnew::before{content:"";flex:1;height:1px;background:var(--acc)}
 @media (prefers-reduced-motion:reduce){.dhandle{transition:none}}
@@ -946,7 +946,7 @@ const TASKS={resumen:'Resúmenes y respuestas sugeridas',clasif:'Clasificar y pr
 
 const S={theme:'light',look:null,preview:null,
  tabs:[{id:'inbox'},{id:'v:paquetes'},{id:'v:semana'},{id:'v:tablero'}],tab:'inbox',
- acc:'all',filter:'inbox',sel:'lanz',tl:location.hash==='#ahora'?'no':'linea',newAt:{lanz:3},checked:new Set(),open:{},imgs:new Set(),prio:true,sumHide:new Set(),
+ acc:'all',filter:'inbox',sel:'lanz',tl:location.hash==='#ahora'?'no':'linea',order:location.hash==='#antiguo'?'old':'new',at:{},newAt:{lanz:3},checked:new Set(),open:{},imgs:new Set(),prio:true,sumHide:new Set(),
  dockOpen:innerWidth>=1280,dock:'asistente',offline:false,syncing:false,
  tasks:{resumen:'ollama',clasif:'ollama',datos:'ollama',busca:'ollama',redac:'anthropic',asist:'anthropic'},
  chat:[],contact:'bea',sq:{mode:'buscar',f:new Set()},rsvp:null,
@@ -1224,20 +1224,25 @@ function renderList(){
 function dayOf(t){const d=t.includes(',')?t.split(',')[0]:t,W={Lun:'Lunes',Mar:'Martes',Mié:'Miércoles',Jue:'Jueves',Vie:'Viernes',Sáb:'Sábado',Dom:'Domingo'},m=d.match(/^(\S+) (\d+)$/);
  return d==='Hoy'?'Hoy, lunes 14 de diciembre':d==='Ayer'?'Ayer, domingo 13 de diciembre':m&&W[m[1]]?`${W[m[1]]} ${m[2]} de diciembre`:d;}
 function hourOf(t){return t.includes(',')?t.split(',')[1].trim():t;}
-/* Línea temporal: sigue el desplazamiento de la lectura y lleva a cualquier mensaje. */
-function goMsg(i){const m=$(`#reader .msg[data-i="${i}"]`),b=$('#reader .rbody');if(!m||!b)return;b.scrollTo({top:m.offsetTop-b.offsetTop-10,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});m.classList.remove('pick');void m.offsetWidth;m.classList.add('pick');}
-function wireLine(c){const b=$('#reader .rbody'),nav=$('#dtl'),tr=$('#dtrack'),h=$('#dhandle');if(!nav)return;const n=c.msgs.length,ms=$$('#reader .msg');
- const sync=()=>{const max=b.scrollHeight-b.clientHeight,top=b.scrollTop;let cur=0;ms.forEach((m,k)=>{if(m.offsetTop-b.offsetTop<=top+b.clientHeight*.35)cur=k;});if(max>0&&top>=max-2)cur=n-1;
-  const f=max>0?top/max:cur/(n-1);h.style.top=f*(tr.clientHeight-h.offsetHeight)+'px';const m=c.msgs[cur],w=who(m,c);
-  h.innerHTML=`<b>${cur+1} / ${n}</b><span>${esc(m.t)}</span>`;h.setAttribute('aria-valuenow',cur+1);h.setAttribute('aria-valuetext',`Mensaje ${cur+1} de ${n}, ${w.n}, ${m.t}`);h.dataset.cur=cur;};
- b.addEventListener('scroll',sync,{passive:true});
- const to=y=>{const r=tr.getBoundingClientRect(),f=Math.max(0,Math.min(1,(y-r.top-h.offsetHeight/2)/(r.height-h.offsetHeight)));b.scrollTop=f*(b.scrollHeight-b.clientHeight);};
+/* Línea temporal: dice en qué mensaje estás y lleva a cualquiera. No cambia cómo se lee el hilo:
+   mismo orden que el resto de la aplicación y los mensajes leídos plegados. */
+function lineOrder(c){const o=c.msgs.map((_,i)=>i);return S.order==='new'?o.reverse():o;}
+function goMsg(i,open){const c=byId(S.sel);if(!c)return;S.at[c.id]=i;if(open&&!S.open[c.id].has(i)){S.open[c.id].add(i);renderReader();}
+ const m=$(`#reader .msg[data-i="${i}"]`),b=$('#reader .rbody');if(!m||!b)return;S.lineJump=Date.now();b.scrollTop=Math.max(0,m.offsetTop-b.offsetTop-10);
+ if(open){m.classList.remove('pick');void m.offsetWidth;m.classList.add('pick');}syncLine(c);}
+function syncLine(c){const tr=$('#dtrack'),h=$('#dhandle');if(!tr)return;const ord=lineOrder(c),n=ord.length,cur=S.at[c.id]??ord[0],pos=ord.indexOf(cur),m=c.msgs[cur],w=who(m,c);
+ h.style.top=pos/(n-1)*(tr.clientHeight-h.offsetHeight)+'px';h.innerHTML=`<b>${cur+1} / ${n}</b><span>${esc(m.t)}</span>`;
+ h.setAttribute('aria-valuenow',cur+1);h.setAttribute('aria-valuetext',`Mensaje ${cur+1} de ${n}, ${w.n}, ${m.t}`);$$('.dtick',tr).forEach(t=>t.classList.toggle('cur',+t.dataset.i===cur));}
+function wireLine(c){const b=$('#reader .rbody'),nav=$('#dtl'),tr=$('#dtrack'),h=$('#dhandle');if(!nav)return;const ord=lineOrder(c),n=ord.length;
+ /* Al desplazar la lectura, el tirador pasa al mensaje que queda arriba. */
+ b.addEventListener('scroll',()=>{if(Date.now()-(S.lineJump||0)<250)return;const top=b.scrollTop,max=b.scrollHeight-b.clientHeight;let cur=ord[0];
+  ord.forEach(i=>{const m=$(`#reader .msg[data-i="${i}"]`);if(m.offsetTop-b.offsetTop<=top+90)cur=i;});if(top>=max-2&&top>0)cur=ord[n-1];if(cur!==S.at[c.id]){S.at[c.id]=cur;syncLine(c);}},{passive:true});
+ const to=y=>{const r=tr.getBoundingClientRect(),hh=h.offsetHeight,f=Math.max(0,Math.min(1,(y-r.top-hh/2)/(r.height-hh))),i=ord[Math.round(f*(n-1))];if(i!==S.at[c.id])goMsg(i);};
  tr.addEventListener('pointerdown',e=>{if(e.target.closest('.dtick'))return;tr.setPointerCapture(e.pointerId);nav.classList.add('drag');to(e.clientY);});
  tr.addEventListener('pointermove',e=>{if(nav.classList.contains('drag'))to(e.clientY);});
  const end=()=>nav.classList.remove('drag');tr.addEventListener('pointerup',end);tr.addEventListener('pointercancel',end);
- h.addEventListener('keydown',e=>{const k=+h.dataset.cur,d={ArrowDown:1,ArrowUp:-1,PageDown:1,PageUp:-1}[e.key];if(e.key==='Home')goMsg(0);else if(e.key==='End')goMsg(n-1);else if(d)goMsg(Math.max(0,Math.min(n-1,k+d)));else return;e.preventDefault();});
- const at=S.newAt[c.id];if(S.lineFor!==c.id&&at>0){S.lineFor=c.id;const m=$(`#reader .msg[data-i="${at}"]`);if(m)b.scrollTop=m.offsetTop-b.offsetTop-40;}
- sync();}
+ h.addEventListener('keydown',e=>{const k=ord.indexOf(S.at[c.id]??ord[0]),d={ArrowDown:1,ArrowUp:-1,PageDown:1,PageUp:-1}[e.key];let t;if(e.key==='Home')t=0;else if(e.key==='End')t=n-1;else if(d)t=Math.max(0,Math.min(n-1,k+d));else if(e.key==='Enter'||e.key===' '){e.preventDefault();goMsg(ord[k],true);$('#dhandle').focus();return;}else return;e.preventDefault();goMsg(ord[t]);});
+ syncLine(c);}
 function focusRow(){const r=$('#list .row.sel');if(r){r.focus({preventScroll:true});r.scrollIntoView({block:'nearest'});}}
 function select(id,focus){S.sel=id;const c=byId(id);if(c&&c.unread)S.newAt[id]=c.msgs.length-1;if(c)c.unread=0;if(c){const s=sender(c);if(s.k)S.contact=s.k;}renderRail();renderList();renderReader();renderDock();renderDay();if(focus)focusRow();}
 
@@ -1256,16 +1261,17 @@ function renderReader(){
     ${m.att?`<div class="atts">${m.att.map(([n,s])=>`<button class="att" data-act="att" data-n="${esc(n)}"><span class="ext">${n.split('.').pop().toUpperCase()}</span><span>${esc(n)}<small>${s}</small></span></button>`).join('')}</div>`:''}`;
  /* Como ahora: el último mensaje arriba y abierto, los anteriores plegados debajo. */
  const cards=()=>c.msgs.map((_,i)=>i).reverse().map(msgCard).join('');
- /* Con línea temporal: todos los mensajes abiertos y en orden, como un tema de foro. */
+ /* Con línea temporal el hilo se lee igual que sin ella: en el orden elegido en Preferencias (por defecto, el
+    más nuevo arriba), con lo que queda por leer abierto y lo demás plegado. */
  const withLine=S.tl==='linea'&&c.msgs.length>2,at=S.newAt[c.id]??Infinity;
- if(withLine&&!S.lined?.has(c.id)){(S.lined??=new Set()).add(c.id);c.msgs.forEach((_,i)=>open.add(i));}
- const inOrder=()=>c.msgs.map((_,i)=>(i===at&&i>0?`<div class="mnew" role="presentation">Sin leer</div>`:'')+msgCard(i)).join('');
- const rail=()=>{const n=c.msgs.length,un=at<n?n-at:0;return `<nav class="dtl" id="dtl" aria-label="Línea temporal de la conversación">
-  <button class="dend" data-act="dtlgo" data-i="0" title="Ir al primer mensaje">${esc(c.msgs[0].t.split(',')[0])}</button>
-  <div class="dtrack" id="dtrack">${c.msgs.map((m,i)=>`<button class="dtick ${i>=at?'new':''}" style="top:${i/(n-1)*100}%" data-act="dtlgo" data-i="${i}" aria-label="Ir al mensaje ${i+1}, de ${esc(who(m,c).n)}, ${esc(m.t)}" title="${esc(who(m,c).n)}, ${esc(m.t)}" tabindex="-1"></button>`).join('')}
-   <div class="dhandle" id="dhandle" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="1" aria-valuemax="${n}" aria-label="Posición en la conversación"></div></div>
-  <button class="dend" data-act="dtlgo" data-i="${n-1}" title="Ir al último mensaje">${esc(c.msgs[n-1].t)}</button>
-  ${un?`<button class="dnew" data-act="dtlgo" data-i="${at}">${un} sin leer</button>`:''}</nav>`;};
+ if(withLine&&!S.lined?.has(c.id)){(S.lined??=new Set()).add(c.id);c.msgs.forEach((_,i)=>{if(i>=at)open.add(i);});}
+ const inOrder=()=>lineOrder(c).map(msgCard).join('');
+ const rail=()=>{const ord=lineOrder(c),n=ord.length,un=at<n?n-at:0,first=ord[0],last=ord[n-1],short=t=>t.startsWith('Hoy')?t:t.split(',')[0];return `<nav class="dtl" id="dtl" aria-label="Línea temporal de la conversación">
+  <button class="dend" data-act="dtlgo" data-i="${first}" title="Ir al mensaje ${S.order==='new'?'más reciente':'más antiguo'}">${esc(short(c.msgs[first].t))}</button>
+  <div class="dtrack" id="dtrack">${ord.map((i,pos)=>{const m=c.msgs[i];return `<button class="dtick ${i>=at?'new':''}" style="top:calc(23px + (100% - 46px)*${pos/(n-1)})" data-act="dtlgo" data-i="${i}" aria-label="Abrir el mensaje ${i+1}, de ${esc(who(m,c).n)}, ${esc(m.t)}" title="${esc(who(m,c).n)}, ${esc(m.t)}" tabindex="-1"></button>`;}).join('')}
+   <div class="dhandle" id="dhandle" role="slider" tabindex="0" aria-orientation="vertical" aria-valuemin="1" aria-valuemax="${n}" aria-label="Mensaje de la conversación. Flechas para moverte, Intro para abrirlo"></div></div>
+  <button class="dend" data-act="dtlgo" data-i="${last}" title="Ir al mensaje ${S.order==='new'?'más antiguo':'más reciente'}">${esc(short(c.msgs[last].t))}</button>
+  ${un?`<span class="dnew">${un} sin leer</span>`:''}</nav>`;};
  const many=c.msgs.length>1;
  el.innerHTML=`<div class="rhead"><h1 title="${esc(c.subj)}">${esc(c.subj)}</h1><div class="ract">
   ${tb('archive','archive','Archivar','E')}${tb('trash','trash','Eliminar','⌫')}${tb('snooze','clock','Posponer','H')}${tb('moveto','move','Mover a una carpeta','V')}${tb('label','tag','Etiquetar','L')}
@@ -1386,7 +1392,7 @@ function renderAll(){
  if(inbox){renderList();renderReader();}else renderPage();
  renderDock();renderStatus();
  let pb=$('#prop');if(!pb){pb=document.createElement('div');pb.id='prop';pb.className='prop';pb.setAttribute('role','group');pb.setAttribute('aria-label','Propuesta: cómo se ve un hilo de varios correos');document.body.append(pb);}
- pb.innerHTML=`<span>Hilos de tres correos o más</span><span class="seg">${[['linea','Línea temporal a la derecha'],['no','Como ahora']].map(([v,l])=>`<button data-act="settl" data-v="${v}" aria-pressed="${S.tl===v}">${l}</button>`).join('')}</span>`;
+ pb.innerHTML=`<span>Hilos de tres correos o más</span><span class="seg">${[['linea','Línea temporal a la derecha'],['no','Como ahora']].map(([v,l])=>`<button data-act="settl" data-v="${v}" aria-pressed="${S.tl===v}">${l}</button>`).join('')}</span>${S.tl==='linea'?`<span>Orden</span><span class="seg">${[['new','Más nuevo arriba'],['old','Más antiguo arriba']].map(([v,l])=>`<button data-act="setorder" data-v="${v}" aria-pressed="${S.order===v}">${l}</button>`).join('')}</span>`:''}`;
 }
 
 /* ---------- Búsqueda y preguntas ---------- */
@@ -1501,7 +1507,8 @@ const A={
  acc(el){S.acc=el.dataset.a;S.tab='inbox';S.checked.clear();renderAll();},
  filter(el){S.filter=el.dataset.f;S.tab='inbox';S.checked.clear();renderAll();},
  accfilter(el){S.acc=el.dataset.a;S.filter=el.dataset.f;S.tab='inbox';S.checked.clear();renderAll();},
- dtlgo(el){goMsg(+el.dataset.i);},
+ dtlgo(el){goMsg(+el.dataset.i,true);},
+ setorder(el){S.order=el.dataset.v;S.at={};renderAll();},
  settl(el){S.tl=el.dataset.v;S.open={};S.lined=new Set();S.lineFor=null;history.replaceState(null,'',S.tl==='no'?'#ahora':'#linea');renderAll();},
  tab(el){openTab(el.dataset.id);},
  closetab(el){const i=S.tabs.findIndex(t=>t.id===el.dataset.id);S.tabs.splice(i,1);if(S.tab===el.dataset.id)S.tab=S.tabs[Math.max(0,i-1)].id;renderAll();},
@@ -1532,7 +1539,7 @@ const A={
  moveto(el){openMenu(el,[['Bandeja','inbox'],['Archivo','archive'],['Papelera','trash']].map(([l,f])=>({l,i:'folder',run:()=>act(cur(),c=>{c.folder=f;c.snoozed=null;},'Movida a '+l)})),'Mover a');},
  sumtoggle(){const s=S.sumHide;s.has(S.sel)?s.delete(S.sel):s.add(S.sel);renderReader();},
  loadimg(){S.imgs.add(S.sel);renderReader();toast('Imágenes cargadas solo para este mensaje');},
- togglemsg(el){const o=S.open[S.sel],i=+el.dataset.i;o.has(i)?o.delete(i):o.add(i);renderReader();$(`[data-act="togglemsg"][data-i="${i}"]`)?.focus();},
+ togglemsg(el){const o=S.open[S.sel],i=+el.dataset.i;o.has(i)?o.delete(i):o.add(i);if(o.has(i))S.at[S.sel]=i;const sc=$('#reader .rbody')?.scrollTop;renderReader();if(sc!=null)$('#reader .rbody').scrollTop=sc;$(`[data-act="togglemsg"][data-i="${i}"]`)?.focus();},
  att(el){toast('Abriendo «'+el.dataset.n+'»');},
  rsvp(el){S.rsvp=el.dataset.r;renderReader();toast('Respuesta enviada a Helena: '+el.dataset.r.toLowerCase());},
  sugg(el){const c=byId(S.sel),s=sender(c);composer({acc:c.acc,to:s.n+' <'+s.e+'>',subj:'Re: '+c.subj,body:'Hola, '+s.n.split(' ')[0]+':\n\n'+c.replies[+el.dataset.i]+'\n\nUn abrazo,\nAna'});},
