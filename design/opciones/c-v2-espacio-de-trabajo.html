@@ -790,6 +790,24 @@ table.tasks tr:first-child>*{border-top:0;color:var(--mut);font-size:12.5px}
 .rbody .msg.on .mh:hover{background:none}
 .rbody .msg .who{color:var(--pfg)}
 .rbody .msg.on .mb{padding-bottom:8px}
+/* El resumen es la voz del asistente, no un correo: mismo encaje que los mensajes (avatar a la izquierda),
+   fondo propio, y dentro tres cosas que se leen por separado: lo que te toca, lo que dice cada uno y los datos. */
+.aicard.sum2{display:grid;grid-template-columns:34px minmax(0,1fr);gap:0 10px;align-items:start;background:color-mix(in srgb,var(--acc-soft) 55%,var(--bg2));border-radius:12px;margin:12px -10px 14px;padding:12px 16px 12px 14px}
+.sum2 .sav{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:var(--acc-ink)}
+.sum2 h3{font:600 13px/34px var(--ui);margin:0;color:var(--ink);gap:6px}
+.sum2 .todo{font:600 15.5px/1.45 var(--ui);color:var(--ink);margin:0 0 10px;max-width:58ch;text-wrap:balance}
+.sum2 .todo span{color:var(--acc-text)}
+.sum2 .pts{list-style:none;margin:0;padding:0;display:grid;gap:1px}
+.sum2 .pts button{display:grid;grid-template-columns:22px minmax(0,1fr);gap:9px;align-items:start;width:100%;text-align:left;padding:4px 8px 4px 6px;margin-left:-6px;border-radius:8px;color:var(--ink2);line-height:1.5}
+.sum2 .pts button:hover{background:var(--bg2);color:var(--ink)}
+.sum2 .pts .av{margin-top:0}
+.sum2 .pts b{font-weight:600;color:var(--pfg)}
+.sum2 .gist{color:var(--ink2);line-height:1.55;max-width:66ch;margin:0 0 2px}
+.sum2 .facts{display:flex;flex-wrap:wrap;gap:6px 26px;margin:12px 0 0;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--acc) 16%,transparent)}
+.sum2 .fact{display:block}
+.sum2 .fact dt{font-size:12px;color:var(--mut)}
+.sum2 .fact dd{margin:0;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.sum2 .foot{margin-top:8px}
 /* Un correo con HTML propio va en su papel: siempre blanco, con sus colores, sin heredar nada de la hoja ni del tema */
 .paper{background:#fff;color:#1c1c24;color-scheme:light;border-radius:10px;box-shadow:0 0 0 1px var(--line2);overflow:hidden;margin:4px 0 12px}
 .paper p:last-child{margin-bottom:0}
@@ -891,6 +909,8 @@ const C=[
  sem:'calendario plan salida publicar version estreno plazo cuando',
  sum:'El equipo propone lanzar el miércoles 21 de enero. Carlos necesita cerrar las pruebas antes del 16 de enero y Diana pide que confirmes la nota de prensa antes de este viernes. Falta tu visto bueno a la fecha.',
  ext:[['Lanzamiento','21 de enero'],['Fin de pruebas','16 de enero'],['Tu plazo','viernes 18 de diciembre']],
+ todo:'dar el visto bueno a la fecha y confirmar la nota de prensa antes del viernes 18.',
+ pts:[[0,'propone lanzar el miércoles 21 de enero, con tres semanas de pruebas tras las fiestas.'],[1,'está de acuerdo si la beta se congela el 9; necesita hasta el 16 de enero.'],[2,'puede con prensa el 21, pero pide tu texto de la nota antes del viernes.']],
  replies:['Me parece bien el 21 de enero. Confirmo la nota de prensa antes del viernes.','Prefiero dejar una semana más de margen. ¿Os encaja el 28?','Lo vemos en la revisión del jueves y cerramos la fecha allí.'],
  msgs:[
   {f:'bea',t:'Vie 11, 16:05',to:'Ana, Carlos, Diana',b:'<p>Hola a todos:</p><p>Con lo que queda por cerrar, propongo que lancemos el <b>miércoles 21 de enero</b>. Nos deja tres semanas de pruebas después de las fiestas.</p><p>¿Cómo lo veis?</p>'},
@@ -1349,11 +1369,14 @@ function renderReader(){
   <button class="btn sm pri" data-act="reply" style="margin-left:6px">${ic('reply')} Responder</button></div></div>
  <div class="rwrap"><div class="rbody scroll">
   <div class="chips"><span class="chip"><i class="acc-dot acc-${c.acc}"></i>${ACC[c.acc].e}</span>${c.labels.map(l=>`<span class="chip"><i class="lab" style="background:${LABELS[l]};width:8px;height:8px;border-radius:2px"></i>${l}</span>`).join('')}${c.snoozed?`<span class="tagc snz">${ic('clock')}${esc(c.snoozed)}</span>`:''}${c.sched?`<span class="tagc snz">${ic('cal')}${esc(c.sched)}</span>`:''}</div>
-  ${showSum||c.ext?`<section class="aicard" aria-label="Resumen y datos sacados por la IA">
-   ${showSum?`<h3>${ic('spark')} Resumen${many?` <span class="of">de los ${c.msgs.length} mensajes</span>`:''} ${prov('resumen')}</h3><p>${esc(c.sum)}</p>`:`<h3>${ic('spark')} Datos del mensaje ${prov('datos')}</h3>`}
-   ${c.ext?`<div class="facts">${c.ext.map(([k,v])=>`<span class="fact"><span>${k}</span><b>${v}</b></span>`).join('')}</div>`:''}
+  ${showSum||c.ext?`<section class="aicard sum2" aria-label="Resumen y datos sacados por la IA">
+   <span class="sav" aria-hidden="true">${ic('spark')}</span><div class="sc">
+   ${showSum?`<h3>Resumen${many?` <span class="of">de los ${c.msgs.length} mensajes</span>`:''} ${prov('resumen')}</h3>
+    ${c.todo?`<p class="todo"><span>Te toca</span> ${esc(c.todo)}</p>`:''}
+    ${c.pts?`<ul class="pts">${c.pts.map(([i,t])=>{const m=c.msgs[i],w=who(m,c);return `<li><button class="pc" style="--h:${hueOf(m,c)}" data-act="dtlgo" data-i="${i}" title="Abrir el correo de ${esc(w.n)}, ${esc(m.t)}">${av(w,'sm')}<span><b>${esc(w.n.split(' ')[0])}</b> ${esc(t)}</span></button></li>`;}).join('')}</ul>`:`<p class="gist">${esc(c.sum)}</p>`}`:`<h3>Datos del mensaje ${prov('datos')}</h3>`}
+   ${c.ext?`<dl class="facts">${c.ext.map(([k,v])=>`<div class="fact"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`:''}
    <div class="foot">${c.id==='paq'?'<button class="btn sm ghost" data-act="tab" data-id="v:paquetes">Ver en Paquetes</button>':''}</div>
-  </section>`:''}
+  </div></section>`:''}
   ${c.untrusted?`<div class="note" role="note">${ic('shield')}<span><b>Contenido no fiable ignorado.</b> Este mensaje incluía texto oculto con instrucciones para la IA. No se ha seguido ninguna.</span></div>`:''}
   ${c.img&&!S.imgs.has(c.id)?`<div class="note warn">${ic('shield')}<span>Imágenes remotas bloqueadas para que el remitente no sepa que lo has abierto.</span><button class="btn sm" data-act="loadimg">Cargar imágenes</button></div>`:''}
   ${c.invite?`<div class="invite"><div class="day">dic<b>17</b></div><div class="x"><b>Revisión de diseño</b><br><span style="color:var(--mut)">Jueves, de 10:00 a 11:00. Sala grande y videollamada.</span></div>
