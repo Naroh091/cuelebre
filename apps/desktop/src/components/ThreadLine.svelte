@@ -13,7 +13,7 @@
   const n = $derived(messages.length);
   const cur = $derived(Math.max(0, messages.findIndex((m) => m.id === app.at)));
   const now = $derived(messages[cur]);
-  const number = (m: Message) => chrono.indexOf(m) + 1;
+  const number = (m: Message) => chrono.findIndex((x) => x.id === m.id) + 1;
   const who = (m: Message) => (m.from[0] ? (app.isSelf(m.from[0]) ? 'Tú' : addrName(m.from[0])) : 'Remitente desconocido');
   const day = (m: Message | undefined) => (m?.date ? new Date(m.date * 1000).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }).replace('.', '') : '');
   const at = (i: number) => `calc(23px + (100% - 46px) * ${n > 1 ? i / (n - 1) : 0})`;
