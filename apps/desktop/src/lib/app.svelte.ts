@@ -24,7 +24,7 @@ export type View =
 type Source = { accountId: string; folderId: number | null; offset: number; done: boolean };
 type Toast = { text: string; bad: boolean; undo: boolean };
 /** Una orden que se puede deshacer. `tasks` se resuelve cuando el núcleo la ha guardado. */
-type TaskUndo = { accountId: string; tasks: Promise<number[]>; view: View; wasOpen: boolean };
+type TaskUndo = { accountId: string; tasks: Promise<number[]>; view: View; wasOpen: boolean; undone?: string };
 type Undo = TaskUndo | { run: () => Promise<void> };
 
 export const threadKey = (t: Pick<Thread, 'accountId' | 'id'>) => `${t.accountId}:${t.id}`;
@@ -88,6 +88,8 @@ class AppState {
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   /** Lo que se puede deshacer, de lo más antiguo a lo más reciente. */
   #undos: Undo[] = [];
+  /** Correos sueltos con una orden en marcha. */
+  #leaving = new Set<number>();
   #refreshing = new Set<string>();
   #refreshAgain = new Set<string>();
   #sourcesLeft = $state(0);
@@ -669,8 +671,14 @@ class AppState {
    */
   async trash(t: Thread) {
     try {
-      const msgs = await this.#messagesOf(t);
       const bin = this.roleFolder(t.accountId, 'trash');
+      const from = this.#contextFolder(t);
+      // Lo normal, mirando una carpeta que no es la papelera: sale de la lista ya y la orden va por detrás.
+      if (bin && from !== null && from !== bin.id) {
+        const run = (folderId: number, uids: number[]) => this.#api.trashMessages(t.accountId, folderId, uids);
+        return await this.#takeSoon(t, (all) => all.filter((m) => m.folderId !== bin.id), 'Enviada a la papelera.', run);
+      }
+      const msgs = await this.#messagesOf(t);
       const outside = msgs.filter((m) => m.folderId !== bin?.id);
       if (bin && outside.length && this.#contextFolder(t) !== bin.id) return await this.#trashNow(t, outside, 'Enviada a la papelera.', true);
       const gone = bin ? msgs.filter((m) => m.folderId === bin.id) : msgs;
@@ -691,6 +699,32 @@ class AppState {
     await this.#take(t, msgs, done, undoable, (folderId, uids) => this.#api.trashMessages(t.accountId, folderId, uids));
   }
 
+  /**
+   * Como `#take`, pero sin esperar a nada: la conversación sale de la lista en el acto y, por detrás, se leen sus
+   * mensajes y se manda la orden. Si algo falla se cuenta y la lista vuelve a lo que diga el núcleo.
+   */
+  async #takeSoon(t: Thread, pick: (msgs: Message[]) => Message[], done: string, run: (folderId: number, uids: number[]) => Promise<number>) {
+    if (!this.threads.some((x) => threadKey(x) === threadKey(t))) return;
+    const undo: TaskUndo = { accountId: t.accountId, tasks: Promise.resolve([]), view: this.view, wasOpen: this.openKey === threadKey(t) };
+    // Antes de quitarla: si es la abierta, sus mensajes ya están aquí y al cerrarla se sueltan.
+    const msgs = this.#messagesOf(t);
+    this.#drop(t);
+    undo.tasks = msgs.then((all) => {
+      const target = pick(all);
+      if (!target.length) throw 'No había nada que mover: la conversación ya no estaba en esta carpeta.';
+      this.#bumpUnread(t.accountId, target.filter((m) => !m.flags.seen), -1);
+      return this.#perFolder(target, run);
+    });
+    this.#undos.push(undo);
+    this.say(done, false, UNDO_MS, true);
+    try {
+      await undo.tasks;
+    } catch (e) {
+      this.#undos = this.#undos.filter((u) => u !== undo);
+      await this.#failed(e, t.accountId);
+    }
+  }
+
   /** Quita una conversación de donde está y, si tiene vuelta atrás, ofrece deshacerlo. */
   async #take(t: Thread, msgs: Message[], done: string, undoable: boolean, run: (folderId: number, uids: number[]) => Promise<number>) {
     // Dos pulsaciones muy seguidas no deben mandar la misma orden dos veces.
@@ -708,6 +742,87 @@ class AppState {
       else if (this.#undos.includes(undo)) this.say(done, false, UNDO_MS, true);
     } catch (e) {
       this.#undos = this.#undos.filter((u) => u !== undo);
+      await this.#failed(e, t.accountId);
+    }
+  }
+
+  // ---------- Un solo correo de la conversación abierta ----------
+
+  canArchiveMessage(t: Thread, m: Message): boolean {
+    const dest = this.archiveFolder(t.accountId);
+    const from = this.#contextFolder(t);
+    return !!dest && m.folderId !== dest.id && (from === null || m.folderId === from);
+  }
+
+  /**
+   * Archiva un solo correo: sale de la carpeta que se está mirando, pero sigue en la conversación, que se lee entera
+   * esté donde esté cada mensaje. Si es lo único del hilo que queda en la carpeta, se archiva la conversación.
+   */
+  async archiveMessage(t: Thread, m: Message) {
+    const dest = this.archiveFolder(t.accountId);
+    if (!dest) return this.say('Esta cuenta no tiene carpeta de archivo.', true);
+    const here = this.messages.filter((x) => !x.flags.draft && this.canArchiveMessage(t, x));
+    if (here.length <= 1) return this.archive(t);
+    await this.#takeOne(t, m, 'Archivado. Sigue en la conversación, pero ya no en esta carpeta.', false, true, (folderId, uids) => this.#api.moveMessages(t.accountId, folderId, uids, dest.id));
+  }
+
+  /** Elimina un solo correo. Si es el único del hilo, se elimina la conversación. */
+  async trashMessage(t: Thread, m: Message) {
+    if (!this.messages.some((x) => !x.flags.draft && x.id !== m.id)) return this.trash(t);
+    const bin = this.roleFolder(t.accountId, 'trash');
+    const run = (folderId: number, uids: number[]) => this.#api.trashMessages(t.accountId, folderId, uids);
+    if (bin && m.folderId !== bin.id) return this.#takeOne(t, m, 'Correo enviado a la papelera.', true, true, run);
+    ui.ask(
+      '¿Borrar este correo para siempre?',
+      `Se borrará de este equipo y del servidor, y no se podrá recuperar.${bin ? '' : ' Esta cuenta no tiene papelera.'}`,
+      'Borrar para siempre',
+      () => void this.#takeOne(t, m, 'Correo borrado para siempre.', true, false, run),
+    );
+  }
+
+  /** Saca un correo de donde está sin cerrar la conversación. Con `gone`, deja de verse en ella. */
+  async #takeOne(t: Thread, m: Message, done: string, gone: boolean, undoable: boolean, run: (folderId: number, uids: number[]) => Promise<number>) {
+    // Dos pulsaciones muy seguidas no deben mandar la misma orden dos veces.
+    if (this.#leaving.has(m.id) || !this.messages.some((x) => x.id === m.id)) return;
+    this.#leaving.add(m.id);
+    const undo: TaskUndo = { accountId: t.accountId, tasks: Promise.resolve([]), view: this.view, wasOpen: true, undone: 'Deshecho. El correo vuelve a estar donde estaba.' };
+    try {
+      if (!m.flags.seen) {
+        this.#bumpUnread(t.accountId, [m], -1);
+        t.unreadCount = Math.max(0, t.unreadCount - 1);
+      }
+      this.expanded.delete(m.id);
+      if (gone) {
+        this.messages = this.messages.filter((x) => x.id !== m.id);
+        if (this.at === m.id) this.at = null;
+      }
+      undo.tasks = this.#perFolder([m], run);
+      if (undoable) this.#undos.push(undo);
+      await undo.tasks;
+      // La fila de la bandeja y el resto del hilo se vuelven a leer: han cambiado la cuenta y el extracto.
+      await this.refresh(t.accountId);
+      if (!undoable) this.say(done);
+      else if (this.#undos.includes(undo)) this.say(done, false, UNDO_MS, true);
+    } catch (e) {
+      this.#undos = this.#undos.filter((u) => u !== undo);
+      await this.#failed(e, t.accountId);
+    } finally {
+      this.#leaving.delete(m.id);
+    }
+  }
+
+  /** Deja sin leer un correo y lo que llegó después, y cierra el hilo: abierto, se volvería a marcar como leído. */
+  async unreadFrom(t: Thread, m: Message) {
+    try {
+      const since = m.date ?? 0;
+      const target = this.messages.filter((x) => !x.flags.draft && x.flags.seen && (x.id === m.id || ((x.date ?? 0) >= since && !(x.from[0] && this.isSelf(x.from[0])))));
+      if (threadKey(t) === this.openKey) this.closeThread();
+      if (!target.length) return;
+      t.unreadCount += target.length;
+      for (const x of target) x.flags.seen = false;
+      this.#bumpUnread(t.accountId, target, 1);
+      await this.#perFolder(target, (folderId, uids) => this.#api.setMark(t.accountId, folderId, uids, 'seen', false));
+    } catch (e) {
       await this.#failed(e, t.accountId);
     }
   }
@@ -741,7 +856,7 @@ class AppState {
         return this.say('Ya no se puede deshacer: el cambio ya está en el servidor.', true);
       }
       await this.refresh(u.accountId);
-      this.say('Deshecho. La conversación vuelve a estar donde estaba.');
+      this.say(u.undone ?? 'Deshecho. La conversación vuelve a estar donde estaba.');
       // Se deja como estaba, salvo que ya se esté mirando otra cosa.
       const back = this.view === u.view ? this.threads.find((t) => t.accountId === u.accountId && threads.includes(t.id)) : undefined;
       if (!back) return;
@@ -776,12 +891,15 @@ class AppState {
 
   async moveTo(t: Thread, dest: Folder, done = `Movida a ${folderName(dest)}.`) {
     try {
-      const msgs = await this.#messagesOf(t);
       const from = this.#contextFolder(t);
-      // Se mueven los mensajes de la carpeta que se está mirando; en una búsqueda, todos los que no estén ya en el destino.
+      const run = (folderId: number, uids: number[]) => this.#api.moveMessages(t.accountId, folderId, uids, dest.id);
+      // Mirando una carpeta se sabe qué sale de ella sin leer antes el hilo: desaparece ya y la orden va por detrás.
+      if (from !== null && from !== dest.id) return await this.#takeSoon(t, (all) => all.filter((m) => m.folderId === from), done, run);
+      const msgs = await this.#messagesOf(t);
+      // En una búsqueda se mueven todos los que no estén ya en el destino.
       const target = msgs.filter((m) => m.folderId !== dest.id && (from === null || m.folderId === from));
       if (!target.length) return this.say(`Ya está en ${folderName(dest)}.`);
-      await this.#take(t, target, done, true, (folderId, uids) => this.#api.moveMessages(t.accountId, folderId, uids, dest.id));
+      await this.#take(t, target, done, true, run);
     } catch (e) {
       await this.#failed(e, t.accountId);
     }

@@ -11,7 +11,8 @@
   import Icon from './Icon.svelte';
   import Marked from './Marked.svelte';
 
-  let { thread: t, open, cursor, showAccount }: { thread: Thread; open: boolean; cursor: boolean; showAccount: boolean } = $props();
+  /** `kids`: debajo van sus correos, y la fila y ellos se ven como un solo bloque. */
+  let { thread: t, open, cursor, showAccount, kids = false }: { thread: Thread; open: boolean; cursor: boolean; showAccount: boolean; kids?: boolean } = $props();
 
   const others = $derived(t.participants.filter((p) => !app.isSelf(p)));
   const names = $derived.by(() => {
@@ -95,6 +96,7 @@
   use:swipe={() => t}
   class:unread
   class:sel={open}
+  class:fam={kids}
   class:cur={cursor}
   role="option"
   aria-selected={open}
@@ -173,6 +175,9 @@
   }
   .row.sel {
     background: var(--acc-soft);
+  }
+  .row.fam {
+    border-radius: 8px 8px 0 0;
   }
   /* El cursor del teclado se distingue de la fila abierta con un filete */
   .row.cur {

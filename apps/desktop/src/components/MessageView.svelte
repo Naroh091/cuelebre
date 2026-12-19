@@ -5,6 +5,8 @@
   import type { Address, Message } from '../lib/api';
   import { accountColor, addrName, fullTime, initials, msgTime, shortName } from '../lib/format';
   import Attachments from './Attachments.svelte';
+  import { messageItems } from '../lib/msgmenu';
+  import { ui } from '../lib/ui.svelte';
   import Icon from './Icon.svelte';
   import MessageBody from './MessageBody.svelte';
 
@@ -26,6 +28,16 @@
     if (t) compose.respond(mode, t, m);
   }
 
+  /** Lo que se puede hacer con este correo y no con el hilo entero. Sale del botón o del botón derecho sobre la cabecera. */
+  function menu(e: MouseEvent) {
+    const t = app.openThread;
+    if (!t || m.flags.draft) return;
+    e.preventDefault();
+    const el = e.currentTarget as HTMLElement;
+    if (e.type === 'contextmenu' && (e.clientX || e.clientY)) ui.openMenuAt(e.clientX, e.clientY, el, messageItems(t, m));
+    else ui.openMenu(el, messageItems(t, m));
+  }
+
   function toggle() {
     if (open) app.expanded.delete(m.id);
     else app.expanded.add(m.id);
@@ -33,7 +45,7 @@
 </script>
 
 <section class="msg" class:open class:pc={many} class:at={many && app.at === m.id} style:--h={many ? app.hue(from?.email) : undefined} data-mid={m.id} aria-label={`Mensaje de ${fromName}, ${msgTime(m.date)}`}>
-  <button class="mh" onclick={toggle} aria-expanded={open}>
+  <button class="mh" onclick={toggle} oncontextmenu={menu} aria-expanded={open}>
     <span class="av" class:lg={open} aria-hidden="true">{initials(from)}</span>
     <span class="mm">
       <span class="who">{fromName}</span>
@@ -59,6 +71,7 @@
           <button onclick={() => respond('reply')}><Icon name="reply" size={14} /> Responder</button>
           {#if m.to.length + m.cc.length > 1}<button onclick={() => respond('replyAll')}><Icon name="replyall" size={14} /> A todos</button>{/if}
           <button onclick={() => respond('forward')}><Icon name="forward" size={14} /> Reenviar</button>
+          {#if many}<button class="more" onclick={menu} aria-haspopup="menu" aria-label={`Más acciones sobre el mensaje de ${fromName}`} title="Más acciones sobre este correo"><Icon name="dots" size={14} /></button>{/if}
         {/if}
       </div>
     </div>
@@ -66,7 +79,8 @@
 </section>
 
 <style>
-  /* Plegado, un mensaje es una línea; abierto, una hoja. Así se ve de un vistazo dónde acaba uno y empieza otro. */
+  /* Plegado, un mensaje es una línea. Abierto, lo marcan un tinte que se apaga bajo la cabecera y un filete que lo
+     acompaña hasta el final: se ve dónde acaba cada uno sin meter el texto en una caja dentro de otra. */
   .msg {
     position: relative;
     border-radius: 12px;
@@ -83,9 +97,21 @@
     background: var(--line2);
   }
   .msg.open {
-    background: var(--bg1);
-    margin: 10px -10px;
-    padding: 4px 10px 2px;
+    --tint: var(--pbg, var(--bg1));
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--tint) 70%, transparent), transparent 92px) no-repeat;
+    border-radius: 3px 12px 0 0;
+    margin: 14px -10px;
+    padding: 4px 10px 2px 12px;
+  }
+  .msg.open::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--pln, var(--line));
   }
   .msg.open .mh:hover {
     background: none;
@@ -181,7 +207,7 @@
     color: var(--mut);
   }
   .acts button:hover {
-    background: var(--bg2);
+    background: var(--bg1);
     color: var(--acc-text);
   }
   :global(:root[data-density='compacta']) .mh {

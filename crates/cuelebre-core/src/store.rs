@@ -1450,11 +1450,30 @@ impl Store {
     /// Un mensaje que está en varias carpetas aparece una sola vez. Se elige
     /// la copia de `prefer_folder` si la hay, para que las acciones del usuario
     /// se apliquen en la carpeta que está mirando.
+    ///
+    /// Lo que está en la papelera o en el correo no deseado no se mezcla con el
+    /// resto: solo sale si se mira justo esa carpeta o si el hilo no tiene nada
+    /// más. Así, eliminar un mensaje suelto lo quita de la conversación.
     pub fn thread_details(
         &self,
         thread_id: i64,
         prefer_folder: Option<i64>,
     ) -> Result<Vec<MessageDetail>> {
+        let apart: Vec<i64> = {
+            let mut statement = self.conn.prepare(
+                "SELECT DISTINCT f.id FROM message m JOIN folder f ON f.id = m.folder_id
+                 WHERE m.thread_id = ?1 AND f.role IN (?2, ?3)",
+            )?;
+            let rows = statement.query_map(
+                params![
+                    thread_id,
+                    FolderRole::Trash.as_str(),
+                    FolderRole::Junk.as_str()
+                ],
+                |row| row.get(0),
+            )?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
         let mut chosen: Vec<MessageSummary> = Vec::new();
         for message in self.thread_messages(thread_id)? {
             match chosen
@@ -1462,9 +1481,25 @@ impl Store {
                 .find(|other| other.stable_id == message.stable_id)
             {
                 Some(other) if Some(message.folder_id) == prefer_folder => *other = message,
+                // Entre dos copias, la que no está en la papelera.
+                Some(other)
+                    if Some(other.folder_id) != prefer_folder
+                        && apart.contains(&other.folder_id)
+                        && !apart.contains(&message.folder_id) =>
+                {
+                    *other = message;
+                }
                 Some(_) => {}
                 None => chosen.push(message),
             }
+        }
+        let looking_there = prefer_folder.is_some_and(|folder| apart.contains(&folder));
+        if !looking_there
+            && chosen
+                .iter()
+                .any(|message| !apart.contains(&message.folder_id))
+        {
+            chosen.retain(|message| !apart.contains(&message.folder_id));
         }
         let mut details = Vec::with_capacity(chosen.len());
         for summary in chosen {
@@ -2396,6 +2431,46 @@ mod tests {
         );
         assert_eq!(store.accounts().unwrap(), vec![account]);
         assert!(store.account("otra").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_binned_message_leaves_the_thread_unless_the_bin_is_what_is_open() {
+        let (mut store, inbox) = store_with_inbox();
+        let bin = store
+            .upsert_folder(ACCOUNT, "Trash", Some("/"), Some(FolderRole::Trash), true)
+            .unwrap();
+        let first = fixture("04-hilo-1.eml");
+        let second = fixture("05-hilo-2.eml");
+        store
+            .upsert_message(ACCOUNT, inbox, &remote(1), &first, true)
+            .unwrap();
+        store
+            .upsert_message(ACCOUNT, bin, &remote(1), &second, true)
+            .unwrap();
+        let thread = store.threads(ACCOUNT, None, 10, 0).unwrap().remove(0);
+        let folders = |prefer| -> Vec<i64> {
+            store
+                .thread_details(thread.id, prefer)
+                .unwrap()
+                .iter()
+                .map(|detail| detail.summary.folder_id)
+                .collect()
+        };
+        assert_eq!(folders(None), [inbox]);
+        assert_eq!(folders(Some(inbox)), [inbox]);
+        // En la papelera se ve la conversación entera, para saber de qué era.
+        assert_eq!(folders(Some(bin)), [inbox, bin]);
+
+        // Un hilo que solo está en la papelera se puede leer desde una búsqueda.
+        let (mut store, _) = store_with_inbox();
+        let bin = store
+            .upsert_folder(ACCOUNT, "Trash", Some("/"), Some(FolderRole::Trash), true)
+            .unwrap();
+        store
+            .upsert_message(ACCOUNT, bin, &remote(1), &first, true)
+            .unwrap();
+        let thread = store.threads(ACCOUNT, None, 10, 0).unwrap().remove(0);
+        assert_eq!(store.thread_details(thread.id, None).unwrap().len(), 1);
     }
 
     #[test]

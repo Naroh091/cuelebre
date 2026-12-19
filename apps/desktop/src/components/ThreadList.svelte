@@ -3,6 +3,7 @@
   import { app, threadKey } from '../lib/app.svelte';
   import DraftRow from './DraftRow.svelte';
   import Icon from './Icon.svelte';
+  import ThreadKids from './ThreadKids.svelte';
   import ThreadRow from './ThreadRow.svelte';
 
   let list = $state<HTMLDivElement>();
@@ -71,7 +72,10 @@
     {:else}
       {#each app.shownDrafts as d (d.id)}<DraftRow draft={d} />{/each}
       {#each app.threads as t (threadKey(t))}
-        <ThreadRow thread={t} open={threadKey(t) === app.openKey} cursor={threadKey(t) === app.cursorKey} {showAccount} />
+        <!-- Bajo la conversación abierta cuelgan sus correos, si tiene más de uno -->
+        {@const kids = threadKey(t) === app.openKey && !app.messagesLoading && app.messages.filter((m) => !m.flags.draft).length > 1}
+        <ThreadRow thread={t} open={threadKey(t) === app.openKey} cursor={threadKey(t) === app.cursorKey} {showAccount} {kids} />
+        {#if kids}<ThreadKids thread={t} />{/if}
       {/each}
       {#if asking}
         <p class="more" role="status"><Icon name="sync" size={13} spin /> Buscando también en el servidor…</p>

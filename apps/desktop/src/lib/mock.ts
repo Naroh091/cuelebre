@@ -476,12 +476,11 @@ export function mockBackend(): Backend {
     },
     async getThread(threadId, _folderId) {
       await wait(60);
-      return structuredClone(
-        msgs
-          .filter((m) => m.threadId === threadId)
-          .sort((a, b) => (a.date ?? 0) - (b.date ?? 0))
-          .map(({ threadId: _t, accountId: _a, ...m }) => m),
-      );
+      // Como el núcleo: lo que está en la papelera no se mezcla con el resto, salvo que se mire la papelera.
+      const all = msgs.filter((m) => m.threadId === threadId).sort((a, b) => (a.date ?? 0) - (b.date ?? 0));
+      const apart = (folderId: number) => roleOf(folderId) === 'trash' || roleOf(folderId) === 'junk';
+      const shown = (_folderId !== null && apart(_folderId)) || all.every((m) => apart(m.folderId)) ? all : all.filter((m) => !apart(m.folderId));
+      return structuredClone(shown.map(({ threadId: _t, accountId: _a, ...m }) => m));
     },
     async searchThreads(accountId, query, limit) {
       await wait(90);
