@@ -790,6 +790,9 @@ table.tasks tr:first-child>*{border-top:0;color:var(--mut);font-size:12.5px}
 .rbody .msg.on .mh:hover{background:none}
 .rbody .msg .who{color:var(--pfg)}
 .rbody .msg.on .mb{padding-bottom:8px}
+/* El texto del correo aprovecha el ancho de su hoja, sin pasar de unas 80 letras por renglón */
+.rbody>*{max-width:860px}
+.rbody .mb{max-width:80ch;padding-right:16px}
 .dtick.pc{border-color:var(--pln)}
 .dtick.pc.new{background:var(--pln)}
 /* Acciones de un correo abierto, en la lectura */
