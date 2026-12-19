@@ -99,19 +99,18 @@
   .msg.open {
     --tint: var(--pbg, var(--bg1));
     background: linear-gradient(to bottom, color-mix(in srgb, var(--tint) 70%, transparent), transparent 92px) no-repeat;
-    border-radius: 3px 12px 0 0;
+    border-radius: 12px 12px 0 0;
     margin: 14px -10px;
     padding: 4px 10px 2px 12px;
   }
   .msg.open::after {
     content: '';
     position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 2px;
-    border-radius: 2px;
-    background: var(--pln, var(--line));
+    inset: 0;
+    /* El filete nace curvado en la esquina, siguiendo la del tinte */
+    border-left: 2px solid var(--pln, var(--line));
+    border-top-left-radius: 12px;
+    pointer-events: none;
   }
   .msg.open .mh:hover {
     background: none;
